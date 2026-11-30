@@ -56,4 +56,17 @@ Respaldo local (PowerShell, con el stack encendido):
 
 Genera `backups/suplein_erp_YYYY-MM-DD_HHmm.zip` con la BD (`dump.sql`) + `filestore` (adjuntos/imágenes) + `manifest.json`, listo para restaurar en Contabo desde el Database Manager. El script valida el zip y nunca imprime la Master Password. Los `.zip` están ignorados por Git.
 
+Importar el catálogo maestro (idempotente; usa el ORM de Odoo dentro del contenedor):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_import
+docker cp backups/import/master-catalog-sku.json suplein-erp-odoo:/tmp/suplein_import/master-catalog-sku.json
+docker cp scripts/import_catalog_odoo.py suplein-erp-odoo:/tmp/suplein_import/import_catalog_odoo.py
+# DRY_RUN=1 simula y hace rollback; DRY_RUN=0 persiste (re-ejecutable sin duplicar)
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_import/import_catalog_odoo.py'
+docker compose exec -T odoo rm -rf /tmp/suplein_import
+```
+
+Busca por `default_code` (SKU), crea/actualiza categorías, 69 productos físicos (`type='consu'`, `is_storable=True`, lotes + vencimiento) y el servicio `SUPLEIN-PREMIUM-ANUAL`, y verifica conteos y precios antes de hacer commit.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
