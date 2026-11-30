@@ -69,4 +69,29 @@ docker compose exec -T odoo rm -rf /tmp/suplein_import
 
 Busca por `default_code` (SKU), crea/actualiza categorías, 69 productos físicos (`type='consu'`, `is_storable=True`, lotes + vencimiento) y el servicio `SUPLEIN-PREMIUM-ANUAL`, y verifica conteos y precios antes de hacer commit.
 
+Importar clientes (desde `backups/import/Contacto (res.partner).xlsx`; idempotente, no imprime datos personales):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_step23
+docker cp "backups/import/Contacto (res.partner).xlsx" suplein-erp-odoo:/tmp/suplein_step23/contacts.xlsx
+docker cp scripts/import_customers_odoo.py suplein-erp-odoo:/tmp/suplein_step23/import_customers_odoo.py
+# DRY_RUN=1 simula (rollback); DRY_RUN=0 persiste. Re-ejecutable sin duplicar.
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_step23/import_customers_odoo.py'
+```
+
+Costos, proveedores e inventario inicial por lote/vencimiento (Bodega Barranquilla, `STOCK_LOCATION`, por defecto `BQ/Existencias`):
+
+```powershell
+docker cp scripts/import_initial_stock_odoo.py suplein-erp-odoo:/tmp/suplein_step23/import_initial_stock_odoo.py
+# 1) Exportar plantilla (83 variantes físicas) y copiarla a backups/import/
+docker compose exec -T -e MODE=export odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_step23/import_initial_stock_odoo.py'
+docker cp suplein-erp-odoo:/tmp/suplein_step23/inventario_inicial_plantilla.csv backups/import/inventario_inicial_plantilla.csv
+# 2) Rellenar costo_unitario_cop, cantidad_real, numero_lote, fecha_vencimiento (YYYY-MM-DD), proveedor; luego:
+docker cp backups/import/inventario_inicial_plantilla.csv suplein-erp-odoo:/tmp/suplein_step23/inventario_inicial_plantilla.csv
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_step23/import_initial_stock_odoo.py'
+# 3) Carga real: repetir con DRY_RUN=0. Al terminar: docker compose exec -T odoo rm -rf /tmp/suplein_step23
+```
+
+Cantidad > 0 exige lote y vencimiento; el stock se aplica con `stock.quant` + `action_apply_inventory()` como conteo absoluto (re-ejecutable). Todo el contenido de `backups/` está fuera de Git.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
