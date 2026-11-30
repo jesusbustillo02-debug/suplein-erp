@@ -1,0 +1,56 @@
+name: suplein-erp
+
+services:
+  db:
+    image: postgres:16
+    container_name: suplein-erp-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - suplein_erp_pg_data:/var/lib/postgresql/data/pgdata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-odoo} -d ${POSTGRES_DB:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - suplein-erp-network
+
+  odoo:
+    image: odoo:18.0
+    container_name: suplein-erp-odoo
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8069:8069"
+      - "127.0.0.1:8072:8072"
+    environment:
+      HOST: db
+      PORT: 5432
+      USER: ${POSTGRES_USER}
+      PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - suplein_erp_web_data:/var/lib/odoo
+      - ./config:/etc/odoo
+      - ./custom_addons:/mnt/extra-addons
+      - ./oca_addons:/mnt/oca-addons
+    networks:
+      - suplein-erp-network
+
+networks:
+  suplein-erp-network:
+    name: suplein-erp-network
+
+volumes:
+  suplein_erp_pg_data:
+    name: suplein_erp_pg_data
+  suplein_erp_web_data:
+    name: suplein_erp_web_data

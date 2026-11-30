@@ -1,0 +1,19 @@
+[options]
+addons_path = /mnt/extra-addons,/mnt/oca-addons,/usr/lib/python3/dist-packages/odoo/addons
+data_dir = /var/lib/odoo
+admin_passwd = CAMBIAR_POR_MASTER_PASSWORD_SEGURA
+
+# OBLIGATORIO list_db = False en producción (Contabo)
+list_db = True
+
+# Activar tras crear la BD y obligatorio en producción
+# dbfilter = ^suplein_erp$
+
+# OBLIGATORIO proxy_mode = True detrás de Caddy en producción
+proxy_mode = False
+
+limit_memory_soft = 2147483648
+limit_memory_hard = 2684354560
+limit_time_cpu = 120
+limit_time_real = 240
+

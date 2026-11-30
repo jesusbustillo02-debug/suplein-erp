@@ -31,4 +31,21 @@ scripts/         Utilidades de importación, validación y respaldo
 
 ## Comandos diarios de Docker
 
-_Pendiente: se completará en el Paso 0.3._
+Primera vez: copiar las plantillas y rellenar secretos locales (nunca se versionan).
+
+```bash
+cp .env.example .env                          # definir POSTGRES_PASSWORD
+cp config/odoo.conf.example config/odoo.conf  # definir admin_passwd
+```
+
+```bash
+docker compose up -d                 # levantar el stack
+docker compose ps                    # estado y healthchecks
+docker compose logs -f odoo          # logs de Odoo en vivo
+docker compose down                  # apagar (los volúmenes se conservan)
+
+# Actualizar un módulo custom
+docker compose exec odoo odoo -d suplein_erp -u <modulo> --stop-after-init
+```
+
+Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
