@@ -1,0 +1,38 @@
+# --- Secretos y configuración real ---
+.env
+.env.*
+!.env.example
+config/odoo.conf
+!config/odoo.conf.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# --- Datos sensibles y respaldos ---
+backups/*
+!backups/.gitkeep
+*.zip
+*.sql
+*.dump
+*.bak
+*.csv
+*.xlsx
+*.xls
+
+# --- Addons externos y compilados Python ---
+oca_addons/*
+!oca_addons/.gitkeep
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# --- Sistema y entorno local ---
+.claude/launch.json
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
