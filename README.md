@@ -48,4 +48,12 @@ docker compose down                  # apagar (los volúmenes se conservan)
 docker compose exec odoo odoo -d suplein_erp -u <modulo> --stop-after-init
 ```
 
+Respaldo local (PowerShell, con el stack encendido):
+
+```powershell
+.\scripts\backup-local.ps1
+```
+
+Genera `backups/suplein_erp_YYYY-MM-DD_HHmm.zip` con la BD (`dump.sql`) + `filestore` (adjuntos/imágenes) + `manifest.json`, listo para restaurar en Contabo desde el Database Manager. El script valida el zip y nunca imprime la Master Password. Los `.zip` están ignorados por Git.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
