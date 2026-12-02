@@ -137,4 +137,16 @@ docker compose exec -T odoo rm -rf /tmp/suplein_variants
 
 Empareja solo por SKU (nunca crea productos), actualiza `standard_price` si el costo es > 0 y fija el stock total de cada variante en la ubicación con `stock.quant` + `action_apply_inventory()` solo si hay diferencia. Usa el lote del archivo o `MIG-BQ-<SKU>`; el vencimiento solo se asigna si el archivo trae una fecha válida (nunca se inventa; Odoo pondría "hoy" por defecto y se anula). Aborta si las ventas históricas cambian.
 
+## Módulos propios (`custom_addons/`)
+
+### `suplein_metricas` — SUPLEIN Métricas y Tablero Comercial
+
+Tablero de KPIs (COP) en el menú **Métricas SUPLEIN** (y en Ventas → Reportes): ingresos confirmados, órdenes confirmadas/borrador/canceladas, ticket promedio, unidades vendidas, clientes (con teléfono `+57` y con dirección/ciudad), unidades en stock, variantes con stock y valoración (`cantidad × standard_price`) de la ubicación elegida (por defecto `BQ/Existencias`). El botón **Actualizar métricas** solo lee datos con el ORM y escribe únicamente en el registro del tablero. Acceso: gerentes de Ventas e Inventario y administradores.
+
+```powershell
+# Instalar / actualizar + tests (puerto alterno para no chocar con el servidor en marcha)
+docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_metricas --test-enable --test-tags /suplein_metricas --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'
+docker compose restart odoo
+```
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_metrica_resumen_view_list" model="ir.ui.view">
+        <field name="name">suplein.metrica.resumen.list</field>
+        <field name="model">suplein.metrica.resumen</field>
+        <field name="arch" type="xml">
+            <list string="Métricas SUPLEIN">
+                <field name="name"/>
+                <field name="fecha_calculo"/>
+                <field name="ingresos_confirmados" sum="Total"/>
+                <field name="ordenes_confirmadas"/>
+                <field name="ticket_promedio"/>
+                <field name="clientes_total"/>
+                <field name="unidades_stock"/>
+                <field name="valor_inventario"/>
+                <field name="currency_id" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_metrica_resumen_view_form" model="ir.ui.view">
+        <field name="name">suplein.metrica.resumen.form</field>
+        <field name="model">suplein.metrica.resumen</field>
+        <field name="arch" type="xml">
+            <form string="Métricas SUPLEIN">
+                <header>
+                    <button name="action_refresh_metrics" type="object" string="Actualizar métricas"
+                            class="btn-primary" icon="fa-refresh"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Nombre del tablero"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="fecha_calculo"/>
+                            <field name="ubicacion_id" options="{'no_create': True}"/>
+                        </group>
+                        <group>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="alert" invisible="fecha_calculo">
+                        Pulsa "Actualizar métricas" para calcular los indicadores con los datos actuales.
+                    </div>
+                    <group string="Ventas" invisible="not fecha_calculo">
+                        <group>
+                            <field name="ingresos_confirmados"/>
+                            <field name="ticket_promedio"/>
+                            <field name="unidades_vendidas"/>
+                        </group>
+                        <group>
+                            <field name="ordenes_confirmadas"/>
+                            <field name="ordenes_borrador"/>
+                            <field name="ordenes_canceladas"/>
+                            <field name="ordenes_totales"/>
+                        </group>
+                    </group>
+                    <group string="Clientes" invisible="not fecha_calculo">
+                        <group>
+                            <field name="clientes_total"/>
+                            <field name="clientes_con_telefono"/>
+                            <field name="clientes_con_direccion"/>
+                        </group>
+                    </group>
+                    <group string="Inventario" invisible="not fecha_calculo">
+                        <group>
+                            <field name="unidades_stock"/>
+                            <field name="variantes_con_stock"/>
+                            <field name="valor_inventario"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_metrica_resumen_action" model="ir.actions.act_window">
+        <field name="name">Métricas SUPLEIN</field>
+        <field name="res_model">suplein.metrica.resumen</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Crea un tablero y pulsa "Actualizar métricas".</p>
+        </field>
+    </record>
+
+    <menuitem id="suplein_metricas_menu_root" name="Métricas SUPLEIN"
+              web_icon="suplein_metricas,static/description/icon.png"
+              groups="sales_team.group_sale_manager,stock.group_stock_manager,base.group_system"
+              sequence="90"/>
+    <menuitem id="suplein_metricas_menu_resumen" name="Tablero comercial"
+              parent="suplein_metricas_menu_root" action="suplein_metrica_resumen_action" sequence="10"/>
+    <menuitem id="suplein_metricas_menu_sale_reporting" name="Métricas SUPLEIN"
+              parent="sale.menu_sale_report" action="suplein_metrica_resumen_action"
+              groups="sales_team.group_sale_manager" sequence="90"/>
+</odoo>

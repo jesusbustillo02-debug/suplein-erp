@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="suplein_metrica_resumen_principal" model="suplein.metrica.resumen">
+        <field name="name">Tablero SUPLEIN</field>
+    </record>
+    <function model="suplein.metrica.resumen" name="action_refresh_metrics"
+              eval="[[ref('suplein_metricas.suplein_metrica_resumen_principal')]]"/>
+</odoo>
