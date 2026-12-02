@@ -164,4 +164,19 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_reventa --te
 docker compose restart odoo
 ```
 
+### `suplein_puntos` — SUPLEIN Puntos por Compra
+
+Libro de movimientos de puntos por cliente (menú **Ventas → Puntos**: *Movimientos de puntos* y *Saldos de clientes*; pestaña **Puntos SUPLEIN** en la ficha del cliente).
+
+- **Regla** (por compañía, en Ajustes → Compañías → pestaña *Puntos SUPLEIN*): `puntos = redondeo½↑(monto COP ÷ COP por punto × multiplicador)`, con 1.000 COP por punto y multiplicador 1.0 (estándar) o 1.5 (**Suplein Premium**, casilla `suplein_es_premium` del cliente, heredada por sus contactos). Ej.: compra de $150.000 → 150 puntos estándar / 225 Premium.
+- **Movimientos** (`suplein.puntos.movimiento`): *Compra* (calculada), *Redención* (se registra en negativo y no puede dejar el saldo bajo cero) y *Ajuste manual* (± con motivo obligatorio; solo gerentes de Ventas). Multiplicador y puntos se fijan al crear el movimiento: cambiar después el nivel del cliente o la regla no reescribe el historial. Los movimientos no se editan (solo el motivo); se corrigen con un ajuste. Borrar: solo administradores.
+- **Saldo** `res.partner.suplein_puntos_saldo`: suma almacenada de los movimientos; se actualiza sola.
+- **Desde ventas**: al confirmar una orden se crea su movimiento de compra (`amount_total`, desactivable en la compañía). El botón *Sincronizar desde ventas* (gerentes) registra las órdenes confirmadas que aún no lo tengan, incluidas las históricas: es idempotente (una compra por orden, con índice único en la base) y solo lee `sale.order`. Instalar el módulo **no** otorga puntos por las ventas históricas; eso pasa solo al pulsar el botón.
+- Fuente de verdad: los *Puntos de Disciplina* de la tienda web siguen en Medusa (ver `CLAUDE.md`); este módulo cubre los puntos por compra registrados en Odoo.
+
+```powershell
+docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_puntos --test-enable --test-tags /suplein_puntos --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'
+docker compose restart odoo
+```
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.

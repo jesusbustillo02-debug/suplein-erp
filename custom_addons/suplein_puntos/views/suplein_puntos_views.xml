@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_puntos_movimiento_view_list" model="ir.ui.view">
+        <field name="name">suplein.puntos.movimiento.list</field>
+        <field name="model">suplein.puntos.movimiento</field>
+        <field name="arch" type="xml">
+            <list string="Movimientos de puntos" create="1"
+                  decoration-success="puntos &gt; 0" decoration-danger="puntos &lt; 0">
+                <header>
+                    <button name="action_sync_from_sales" type="object" string="Sincronizar desde ventas"
+                            display="always" class="btn-primary" groups="sales_team.group_sale_manager"/>
+                </header>
+                <field name="fecha"/>
+                <field name="partner_id"/>
+                <field name="tipo" widget="badge"
+                       decoration-success="tipo == 'compra'"
+                       decoration-danger="tipo == 'redencion'"
+                       decoration-warning="tipo == 'ajuste'"/>
+                <field name="sale_order_id" optional="show"/>
+                <field name="monto_cop" sum="Total COP" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="multiplicador" optional="show"/>
+                <field name="puntos" sum="Total puntos"/>
+                <field name="motivo" optional="show"/>
+                <field name="user_id" optional="hide" widget="many2one_avatar_user"/>
+                <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_puntos_movimiento_view_form" model="ir.ui.view">
+        <field name="name">suplein.puntos.movimiento.form</field>
+        <field name="model">suplein.puntos.movimiento</field>
+        <field name="arch" type="xml">
+            <form string="Movimiento de puntos">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="puntos"/>
+                        <h1><field name="puntos" readonly="id or tipo == 'compra'"
+                                   decoration-success="puntos &gt; 0" decoration-danger="puntos &lt; 0"/></h1>
+                    </div>
+                    <group>
+                        <group string="Movimiento">
+                            <field name="partner_id" readonly="id"/>
+                            <field name="tipo" widget="radio" options="{'horizontal': true}" readonly="id"/>
+                            <field name="fecha" readonly="id"/>
+                            <field name="motivo" required="tipo == 'ajuste'"
+                                   placeholder="Ej.: canje por shaker, corrección de compra..."/>
+                        </group>
+                        <group string="Compra" invisible="tipo != 'compra'">
+                            <field name="sale_order_id" readonly="id"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="monto_cop" readonly="id"/>
+                            <field name="multiplicador" readonly="id"/>
+                        </group>
+                        <group string="Registro" invisible="not id">
+                            <field name="user_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        Compra: puntos = monto COP ÷ COP por punto × multiplicador (redondeo a la mitad hacia arriba).
+                        Redención: escribe los puntos a canjear (se registran en negativo y no pueden superar el saldo).
+                        Ajuste: puntos positivos o negativos con motivo (solo gerentes de Ventas).
+                        Los movimientos guardados no se editan; para corregir, registra un ajuste.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_puntos_movimiento_view_search" model="ir.ui.view">
+        <field name="name">suplein.puntos.movimiento.search</field>
+        <field name="model">suplein.puntos.movimiento</field>
+        <field name="arch" type="xml">
+            <search string="Movimientos de puntos">
+                <field name="partner_id"/>
+                <field name="sale_order_id"/>
+                <field name="motivo"/>
+                <filter name="compras" string="Compras" domain="[('tipo', '=', 'compra')]"/>
+                <filter name="redenciones" string="Redenciones" domain="[('tipo', '=', 'redencion')]"/>
+                <filter name="ajustes" string="Ajustes" domain="[('tipo', '=', 'ajuste')]"/>
+                <separator/>
+                <filter name="ganados" string="Puntos ganados" domain="[('puntos', '&gt;', 0)]"/>
+                <filter name="descontados" string="Puntos descontados" domain="[('puntos', '&lt;', 0)]"/>
+                <separator/>
+                <filter name="fecha" string="Fecha" date="fecha"/>
+                <separator/>
+                <filter name="group_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+                <filter name="group_tipo" string="Tipo" context="{'group_by': 'tipo'}"/>
+                <filter name="group_mes" string="Mes" context="{'group_by': 'fecha:month'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_puntos_movimiento_action" model="ir.actions.act_window">
+        <field name="name">Movimientos de puntos</field>
+        <field name="res_model">suplein.puntos.movimiento</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="suplein_puntos_movimiento_view_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Sin movimientos de puntos todavía.</p>
+            <p>Las ventas confirmadas suman puntos automáticamente. Usa "Sincronizar desde ventas" para
+               registrar las órdenes confirmadas que aún no tengan su movimiento de compra.</p>
+        </field>
+    </record>
+
+    <!-- Registro rápido (redención / ajuste) desde la ficha del cliente, en ventana emergente -->
+    <record id="suplein_puntos_movimiento_action_nuevo" model="ir.actions.act_window">
+        <field name="name">Registrar movimiento de puntos</field>
+        <field name="res_model">suplein.puntos.movimiento</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="suplein_puntos_movimiento_view_form"/>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Saldos por cliente (vista de lista propia de res.partner, solo lectura) -->
+    <record id="res_partner_view_list_suplein_puntos" model="ir.ui.view">
+        <field name="name">res.partner.list.suplein.puntos</field>
+        <field name="model">res.partner</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="Saldos de puntos" create="0" edit="0" delete="0"
+                  decoration-bf="suplein_es_premium">
+                <field name="display_name" string="Cliente"/>
+                <field name="phone" optional="show"/>
+                <field name="city" optional="hide"/>
+                <field name="suplein_es_premium" widget="boolean_toggle" readonly="1"/>
+                <field name="suplein_puntos_saldo" sum="Total"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="res_partner_action_suplein_puntos_saldos" model="ir.actions.act_window">
+        <field name="name">Saldos de puntos</field>
+        <field name="res_model">res.partner</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">['|', ('suplein_puntos_saldo', '!=', 0), ('suplein_es_premium', '=', True)]</field>
+        <field name="context">{'create': False}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('res_partner_view_list_suplein_puntos')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('base.view_partner_form')})]"/>
+    </record>
+
+    <menuitem id="suplein_puntos_menu_root" name="Puntos" parent="sale.sale_menu_root"
+              groups="sales_team.group_sale_salesman" sequence="26"/>
+    <menuitem id="suplein_puntos_menu_movimientos" name="Movimientos de puntos"
+              parent="suplein_puntos_menu_root" action="suplein_puntos_movimiento_action" sequence="10"/>
+    <menuitem id="suplein_puntos_menu_saldos" name="Saldos de clientes"
+              parent="suplein_puntos_menu_root" action="res_partner_action_suplein_puntos_saldos" sequence="20"/>
+</odoo>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_company_form_suplein_puntos" model="ir.ui.view">
+        <field name="name">res.company.form.suplein.puntos</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Puntos SUPLEIN" name="suplein_puntos">
+                    <group>
+                        <group string="Regla de puntos">
+                            <field name="suplein_puntos_cop_por_punto"/>
+                            <field name="suplein_puntos_mult_premium"/>
+                            <field name="suplein_puntos_auto"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        Los cambios aplican solo a movimientos nuevos; los ya registrados conservan sus puntos.
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
