@@ -21,13 +21,28 @@ from collections import defaultdict
 from datetime import timedelta
 
 from odoo import api, fields, models
+from odoo.modules import module as odoo_module
 from odoo.exceptions import UserError
+
+from .labsmobile_service import MAX_LEN as SMS_MAX_LEN
 
 _logger = logging.getLogger(__name__)
 
 ESTADOS_ABIERTOS = ("pendiente", "por_vencer")
 DIAS_POR_VENCER = 15
 HITOS_AVISO = ("15d", "7d", "0d")
+ESTADOS_CERRADOS = ("recompra_realizada", "descartado")
+# El aviso "se acaba hoy" se sigue enviando hasta 3 días tarde (p. ej. si el cron no corrió);
+# a un cliente agotado hace más tiempo no se le escribe "hoy se acaba".
+AVISO_0D_DIAS_GRACIA = 3
+SMS_PLANTILLAS = {
+    "15d": "Hola{nombre}! Tu {producto} ({servicios} servicios) se acaba en {dias}. "
+           "Pide tu recompra a SUPLEIN y no pares tu progreso.",
+    "7d": "Hola{nombre}! Te quedan {dias} de {producto} ({servicios} servicios). "
+          "Asegura hoy tu recompra con SUPLEIN.",
+    "0d": "Hola{nombre}! Hoy se acaba tu {producto} ({servicios} servicios). "
+          "Escribenos y te lo reponemos con SUPLEIN.",
+}
 
 
 class SupleinReventaSeguimiento(models.Model):
@@ -99,6 +114,10 @@ class SupleinReventaSeguimiento(models.Model):
     aviso_15d_enviado = fields.Boolean(string="Aviso 15 días enviado", copy=False, tracking=True)
     aviso_7d_enviado = fields.Boolean(string="Aviso 7 días enviado", copy=False, tracking=True)
     aviso_0d_enviado = fields.Boolean(string="Aviso 0 días enviado", copy=False, tracking=True)
+    aviso_sms_pendiente = fields.Selection(
+        [("15d", "Aviso 15 días"), ("7d", "Aviso 7 días"), ("0d", "Aviso 0 días")],
+        string="SMS pendiente", compute="_compute_aviso_sms_pendiente",
+        help="Aviso que el cron enviaría hoy por SMS (el hito más avanzado alcanzado y no enviado).")
 
     estado = fields.Selection([
         ("pendiente", "Pendiente"),
@@ -443,3 +462,137 @@ class SupleinReventaSeguimiento(models.Model):
         abiertos = self.search([("estado", "in", ESTADOS_ABIERTOS)])
         abiertos._update_estados()
         self.search([])._refrescar_alertas()
+        self._cron_enviar_avisos_sms()
+
+    # ------------------------------------------------------------------
+    # Avisos por SMS (LabsMobile)
+    # ------------------------------------------------------------------
+    @api.depends("dias_restantes", "estado", "fecha_fin_estimada",
+                 "aviso_15d_enviado", "aviso_7d_enviado", "aviso_0d_enviado")
+    def _compute_aviso_sms_pendiente(self):
+        for rec in self:
+            rec.aviso_sms_pendiente = rec._sms_hito_pendiente()
+
+    def _sms_hito_pendiente(self):
+        """Hito más avanzado alcanzado y aún no enviado. Si ya salió un aviso posterior, los
+        anteriores no se envían (un cliente registrado con 5 días restantes recibe solo el de 7)."""
+        self.ensure_one()
+        if self.estado in ESTADOS_CERRADOS or not self.fecha_fin_estimada:
+            return False
+        dias = (self.fecha_fin_estimada - fields.Date.context_today(self)).days
+        if dias <= 0:
+            return "0d" if dias >= -AVISO_0D_DIAS_GRACIA and not self.aviso_0d_enviado else False
+        if dias <= 7:
+            return "7d" if not (self.aviso_7d_enviado or self.aviso_0d_enviado) else False
+        if dias <= 15:
+            return "15d" if not (self.aviso_15d_enviado or self.aviso_7d_enviado
+                                 or self.aviso_0d_enviado) else False
+        return False
+
+    def _sms_mensaje(self, hito):
+        """Texto del aviso con variables del cliente y del producto, GSM-7 y <= 155 caracteres.
+        Si no cabe, se acorta el nombre del producto y nunca el resto del mensaje."""
+        self.ensure_one()
+        if hito not in SMS_PLANTILLAS:
+            raise UserError("Hito de aviso no válido: %s (use 15d, 7d o 0d)." % hito)
+        svc = self.env["suplein.labsmobile.service"]
+        nombre = svc.sanitize_gsm((self.partner_id.name or "").split(" ")[0], 20).title()
+        dias = max(0, (self.fecha_fin_estimada - fields.Date.context_today(self)).days
+                   if self.fecha_fin_estimada else 0)
+        valores = {
+            "nombre": (" " + nombre) if nombre else "",
+            "servicios": self.product_id.suplein_servings_effective,
+            "dias": "1 dia" if dias == 1 else "%s dias" % dias,
+        }
+        producto = svc.sanitize_gsm(
+            self.product_id.with_context(display_default_code=False).display_name, 155)
+        base = len(svc.sanitize_gsm(SMS_PLANTILLAS[hito].format(producto="", **valores), 1000))
+        espacio = max(10, SMS_MAX_LEN - base)
+        if len(producto) > espacio:
+            producto = svc.sanitize_gsm(producto, espacio)
+        return svc.sanitize_gsm(SMS_PLANTILLAS[hito].format(producto=producto, **valores))
+
+    def _sms_destino(self):
+        """Móvil normalizado (573XXXXXXXXX) o (False, motivo) sin exponer el número."""
+        self.ensure_one()
+        partner = self.partner_id
+        if "phone_sanitized_blacklisted" in partner._fields and partner.phone_sanitized_blacklisted:
+            return False, "lista_negra"
+        svc = self.env["suplein.labsmobile.service"]
+        msisdn = svc.normalize_phone_co(partner.mobile) or svc.normalize_phone_co(partner.phone)
+        return (msisdn, None) if msisdn else (False, "telefono_invalido")
+
+    def _enviar_aviso_sms(self, hito, force_test=False, manual=False):
+        """Envía el aviso `hito`. Marca aviso_XX_enviado y deja nota en el chatter solo si el
+        envío fue real y LabsMobile lo aceptó. Devuelve el dict de resultado del servicio."""
+        self.ensure_one()
+        msisdn, motivo = self._sms_destino()
+        if not msisdn:
+            res = {"ok": False, "dry_run": force_test, "code": None, "error": motivo}
+        else:
+            mensaje = self._sms_mensaje(hito)
+            res = self.env["suplein.labsmobile.service"].send_sms(msisdn, mensaje, force_test=force_test)
+            if res["ok"] and not res["dry_run"]:
+                self.action_marcar_aviso_enviado(hito)
+                self.message_post(body="SMS de aviso %s enviado por LabsMobile: %s" % (hito, mensaje))
+            elif res["ok"] and manual:
+                self.message_post(body="SMS de prueba %s (simulación, no entregado): %s" % (hito, mensaje))
+        if manual and not res["ok"]:
+            self.message_post(body="SMS de aviso %s no enviado (%s)." % (hito, res["error"]))
+        return res
+
+    def _notificacion(self, titulo, mensaje, tipo):
+        return {"type": "ir.actions.client", "tag": "display_notification",
+                "params": {"title": titulo, "message": mensaje, "type": tipo,
+                           "next": {"type": "ir.actions.client", "tag": "soft_reload"}}}
+
+    def action_enviar_sms_ahora(self):
+        """Botón: envía ya el aviso pendiente (mismas reglas que el cron)."""
+        self.ensure_one()
+        hito = self._sms_hito_pendiente()
+        if not hito:
+            raise UserError("Este seguimiento no tiene un aviso de SMS pendiente hoy.")
+        res = self._enviar_aviso_sms(hito, manual=True)
+        if res["ok"]:
+            if res["dry_run"]:
+                return self._notificacion("SMS en simulación", "LabsMobile validó el aviso %s (test=1); "
+                                          "no se entregó ni se marcó como enviado." % hito, "warning")
+            return self._notificacion("SMS enviado", "Aviso %s enviado y marcado." % hito, "success")
+        return self._notificacion("SMS no enviado", "Motivo: %s." % res["error"], "danger")
+
+    def action_probar_sms(self):
+        """Botón: prueba el aviso pendiente (o el de 15 días) siempre con test=1; no marca nada."""
+        self.ensure_one()
+        hito = self._sms_hito_pendiente() or "15d"
+        res = self._enviar_aviso_sms(hito, force_test=True, manual=True)
+        if res["ok"]:
+            return self._notificacion("Prueba de SMS", "LabsMobile validó el aviso %s (test=1)." % hito, "success")
+        return self._notificacion("Prueba de SMS fallida", "Motivo: %s." % res["error"], "danger")
+
+    @api.model
+    def _cron_enviar_avisos_sms(self):
+        """Envía los avisos pendientes de 15, 7 y 0 días. Solo registra métricas agregadas."""
+        stats = defaultdict(int)
+        cfg = self.env["suplein.labsmobile.service"]._get_config()
+        if not (cfg["username"] and cfg["api_token"]):
+            _logger.warning("suplein_reventa: LabsMobile sin credenciales; avisos SMS omitidos.")
+            return dict(stats)
+        hoy = fields.Date.context_today(self)
+        candidatos = self.search([("estado", "not in", ESTADOS_CERRADOS),
+                                  ("fecha_fin_estimada", "!=", False),
+                                  ("fecha_fin_estimada", "<=", hoy + timedelta(days=15))])
+        en_test = bool(odoo_module.current_test) or self.env.registry.in_test_mode()
+        for rec in candidatos:
+            hito = rec._sms_hito_pendiente()
+            if not hito:
+                continue
+            res = rec._enviar_aviso_sms(hito)
+            if res["ok"]:
+                stats["simulados" if res["dry_run"] else "enviados_%s" % hito] += 1
+                if not res["dry_run"] and not en_test:
+                    # Confirma cada envío real: si algo falla después, no se repite el SMS.
+                    self.env.cr.commit()
+            else:
+                stats[res["error"] or "fallidos"] += 1
+        _logger.info("suplein_reventa: avisos SMS %s (simulacion=%s)", dict(stats), cfg["dry_run"])
+        return dict(stats)

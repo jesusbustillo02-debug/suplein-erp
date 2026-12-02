@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo noupdate="1">
     <record id="ir_cron_suplein_reventa_actualizar" model="ir.cron">
-        <field name="name">SUPLEIN: recalcular días restantes, alertas y estado de reventa</field>
+        <field name="name">SUPLEIN: recalcular alertas de reventa y enviar avisos SMS (15/7/0 días)</field>
         <field name="model_id" ref="model_suplein_reventa_seguimiento"/>
         <field name="state">code</field>
         <field name="code">model._cron_actualizar_reventa()</field>

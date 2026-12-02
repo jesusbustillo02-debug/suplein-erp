@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
+import os
 from datetime import datetime, time, timedelta
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from odoo import fields
 from odoo.exceptions import UserError
@@ -138,7 +142,8 @@ class TestSupleinReventa(TransactionCase):
         self.env.cr.execute("UPDATE suplein_reventa_seguimiento SET dias_restantes = 99, "
                             "alerta_reventa = 'sin_alerta' WHERE id = %s", (seg.id,))
         seg.invalidate_recordset()
-        self.Seg._cron_actualizar_reventa()
+        with patch.object(type(self.Seg), "_cron_enviar_avisos_sms", return_value={}):    # sin SMS aquí
+            self.Seg._cron_actualizar_reventa()
         self.assertEqual((seg.dias_restantes, seg.alerta_reventa, seg.estado), (10, "aviso_15d", "por_vencer"))
         seg.action_marcar_contactado()
         self.assertFalse(seg.alerta_reventa)
@@ -271,3 +276,177 @@ class TestSupleinReventa(TransactionCase):
         premium = self.service.product_tmpl_id
         premium.action_suplein_suggest_servings()
         self.assertEqual(premium.suplein_servings_per_unit, 0)    # membresías siguen en 0
+
+
+POST = "odoo.addons.suplein_reventa.models.labsmobile_service.requests.post"
+
+
+@tagged("post_install", "-at_install")
+class TestSupleinReventaSms(TransactionCase):
+    """LabsMobile: la llamada HTTP siempre está mockeada (sin red durante los tests)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Seg = cls.env["suplein.reventa.seguimiento"]
+        cls.Svc = cls.env["suplein.labsmobile.service"]
+        cls.today = fields.Date.context_today(cls.Seg)
+        cls.partner = cls.env["res.partner"].create({"name": "Ána María Prueba", "mobile": "300 123 4567"})
+        cls.product = cls.env["product.product"].create({
+            "name": "Creatina Ñandú Test", "default_code": "TEST-CRE-SMS-60S",
+            "type": "consu", "is_storable": True, "suplein_servings_per_unit": 60,
+        })
+        icp = cls.env["ir.config_parameter"]
+        icp.set_param("suplein_reventa.labsmobile_username", "usuario@test")
+        icp.set_param("suplein_reventa.labsmobile_api_token", "token-test")
+        icp.set_param("suplein_reventa.labsmobile_sender", "SUPLEIN")
+        icp.set_param("suplein_reventa.labsmobile_dry_run", "0")
+
+    def setUp(self):
+        super().setUp()
+        env_limpio = {k: v for k, v in os.environ.items() if not k.startswith("LABSMOBILE_")}
+        patcher = patch.dict(os.environ, env_limpio, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _seg(self, dias_restantes):
+        # 60 servicios: comprado hace (60 - dias_restantes) días; sin cadena con otros.
+        seg = self.Seg.create({"partner_id": self.partner.id, "product_id": self.product.id,
+                               "fecha_compra": self.today - timedelta(days=60 - dias_restantes)})
+        self.Seg.search([("partner_id", "=", self.partner.id)]).write({"seguimiento_anterior_id": False})
+        return seg
+
+    @staticmethod
+    def _resp(code="0", status=200):
+        resp = MagicMock(status_code=status, content=b"x")
+        resp.json.return_value = {"code": code, "message": "ok"}
+        return resp
+
+    # --- 1. Teléfono, GSM-7 y longitud ----------------------------------------------
+    def test_phone_normalization(self):
+        n = self.Svc.normalize_phone_co
+        self.assertEqual(n("300 123 4567"), "573001234567")
+        self.assertEqual(n("+57 (310) 555-0000"), "573105550000")
+        self.assertEqual(n("573209998877"), "573209998877")
+        self.assertEqual(n("0057 3001234567"), "573001234567")
+        for malo in ("", None, "6041234567", "12345", "300123456", "57 2001234567"):
+            self.assertIsNone(n(malo), malo)
+
+    def test_gsm_sanitize_and_length(self):
+        s = self.Svc.sanitize_gsm("¡Hola Ána! Tu creatina \U0001F4AA está lista — ñandú ü")
+        self.assertTrue(all(ord(c) < 128 for c in s), s)
+        self.assertNotIn("  ", s)
+        self.assertIn("Hola Ana!", s)
+        self.assertIn("nandu u", s)
+        largo = self.Svc.sanitize_gsm("palabra " * 40)
+        self.assertLessEqual(len(largo), 155)
+        self.assertFalse(largo.endswith(" "))
+
+    # --- 2. Variables del producto y del cliente en 15d / 7d / 0d --------------------
+    def test_message_variables(self):
+        casos = {"15d": (12, "se acaba en 12 dias"), "7d": (5, "Te quedan 5 dias"), "0d": (0, "Hoy se acaba")}
+        for hito, (dias, esperado) in casos.items():
+            seg = self._seg(dias)
+            msg = seg._sms_mensaje(hito)
+            self.assertTrue(msg.startswith("Hola Ana!"), msg)
+            self.assertIn("Creatina Nandu Test", msg)
+            self.assertIn("(60 servicios)", msg)
+            self.assertIn(esperado, msg)
+            self.assertLessEqual(len(msg), 155)
+            self.assertTrue(all(ord(c) < 128 for c in msg))
+            seg.unlink()
+
+    def test_long_product_name_is_shortened_not_message(self):
+        self.product.name = "Proteina Hipercalorica Extra Grande " * 6
+        msg = self._seg(5)._sms_mensaje("7d")
+        self.assertLessEqual(len(msg), 155)
+        self.assertTrue(msg.endswith("Asegura hoy tu recompra con SUPLEIN."), msg)
+
+    # --- 3. Envío, marcado y no duplicados ------------------------------------------
+    def test_cron_sends_marks_and_no_duplicates(self):
+        segs = {h: self._seg(d) for h, d in (("15d", 12), ("7d", 5), ("0d", 0))}
+        lejos = self._seg(40)
+        with patch(POST, return_value=self._resp()) as post:
+            stats = self.Seg._cron_enviar_avisos_sms()
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(stats, {"enviados_15d": 1, "enviados_7d": 1, "enviados_0d": 1})
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://api.labsmobile.com/json/send")
+        self.assertEqual(kwargs["auth"], ("usuario@test", "token-test"))
+        self.assertEqual(kwargs["headers"]["Content-Type"], "application/json")
+        self.assertEqual(kwargs["json"]["recipient"], [{"msisdn": "573001234567"}])
+        self.assertEqual(kwargs["json"]["tpoa"], "SUPLEIN")
+        self.assertNotIn("test", kwargs["json"])
+        self.assertTrue(segs["15d"].aviso_15d_enviado)
+        self.assertTrue(segs["7d"].aviso_7d_enviado and not segs["7d"].aviso_15d_enviado)
+        self.assertTrue(segs["0d"].aviso_0d_enviado)
+        self.assertFalse(lejos.aviso_15d_enviado or lejos.aviso_7d_enviado or lejos.aviso_0d_enviado)
+        self.assertTrue(any("SMS de aviso 15d enviado" in (m.body or "") for m in segs["15d"].message_ids))
+        with patch(POST, return_value=self._resp()) as post:        # segunda corrida: nada
+            self.Seg._cron_enviar_avisos_sms()
+        post.assert_not_called()
+
+    def test_failure_does_not_mark(self):
+        seg = self._seg(5)
+        with patch(POST, return_value=self._resp(code="35", status=400)):
+            self.assertEqual(self.Seg._cron_enviar_avisos_sms(), {"rechazado": 1})
+        self.assertFalse(seg.aviso_7d_enviado)
+        with patch(POST, side_effect=requests.ConnectionError("sin red")):
+            self.assertEqual(self.Seg._cron_enviar_avisos_sms(), {"error_red": 1})
+        self.assertFalse(seg.aviso_7d_enviado)
+        self.assertEqual(seg.aviso_sms_pendiente, "7d")
+
+    def test_dry_run_sends_test_flag_and_does_not_mark(self):
+        self.env["ir.config_parameter"].set_param("suplein_reventa.labsmobile_dry_run", "1")
+        seg = self._seg(5)
+        with patch(POST, return_value=self._resp()) as post:
+            stats = self.Seg._cron_enviar_avisos_sms()
+        self.assertEqual(post.call_args.kwargs["json"]["test"], 1)
+        self.assertEqual(stats, {"simulados": 1})
+        self.assertFalse(seg.aviso_7d_enviado)
+
+    def test_missing_credentials_and_bad_phone_are_skipped(self):
+        seg = self._seg(5)
+        self.env["ir.config_parameter"].set_param("suplein_reventa.labsmobile_api_token", "")
+        with patch(POST) as post:
+            self.assertEqual(self.Seg._cron_enviar_avisos_sms(), {})
+        post.assert_not_called()
+        self.env["ir.config_parameter"].set_param("suplein_reventa.labsmobile_api_token", "token-test")
+        self.partner.write({"mobile": False, "phone": "604 123 4567"})       # fijo: no es móvil
+        with patch(POST) as post:
+            self.assertEqual(self.Seg._cron_enviar_avisos_sms(), {"telefono_invalido": 1})
+        post.assert_not_called()
+        self.assertFalse(seg.aviso_7d_enviado)
+
+    def test_env_vars_override_params(self):
+        with patch.dict(os.environ, {"LABSMOBILE_DRY_RUN": "1", "LABSMOBILE_SENDER": "SUPLEINENV"}):
+            cfg = self.Svc._get_config()
+        self.assertTrue(cfg["dry_run"])
+        self.assertEqual(cfg["sender"], "SUPLEINENV")
+        self.env["ir.config_parameter"].set_param("suplein_reventa.labsmobile_dry_run", "")
+        self.assertTrue(self.Svc._get_config()["dry_run"])          # sin valor = simulación
+
+    def test_milestone_selection(self):
+        self.assertFalse(self._seg(20)._sms_hito_pendiente())
+        seg = self._seg(3)
+        seg.action_marcar_aviso_enviado("7d")
+        self.assertFalse(seg._sms_hito_pendiente())                 # no retrocede a 15d
+        self.assertEqual(self._seg(-2)._sms_hito_pendiente(), "0d")
+        self.assertFalse(self._seg(-10)._sms_hito_pendiente())      # agotado hace tiempo
+        cerrado = self._seg(5)
+        cerrado.action_marcar_recompra()
+        self.assertFalse(cerrado._sms_hito_pendiente())
+
+    def test_manual_buttons(self):
+        seg = self._seg(5)
+        with patch(POST, return_value=self._resp()) as post:
+            action = seg.action_probar_sms()
+        self.assertEqual(post.call_args.kwargs["json"]["test"], 1)
+        self.assertEqual(action["params"]["type"], "success")
+        self.assertFalse(seg.aviso_7d_enviado)
+        with patch(POST, return_value=self._resp()):
+            action = seg.action_enviar_sms_ahora()
+        self.assertEqual(action["params"]["type"], "success")
+        self.assertTrue(seg.aviso_7d_enviado)
+        with self.assertRaises(UserError):
+            seg.action_enviar_sms_ahora()                           # ya no hay pendiente
