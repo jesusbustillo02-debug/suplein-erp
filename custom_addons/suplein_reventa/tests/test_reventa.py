@@ -61,9 +61,11 @@ class TestSupleinReventa(TransactionCase):
         })
         order.action_confirm()
         snap = (order.state, order.amount_total, order.order_line.product_uom_qty)
-        first = self.Seg.action_sync_from_sales()
+        first = self.Seg._sync_from_sales()
         count = self.Seg.search_count([])
-        second = self.Seg.action_sync_from_sales()
+        second = self.Seg._sync_from_sales()
+        action = self.Seg.action_sync_from_sales()       # el botón devuelve una acción válida
+        self.assertEqual((action["type"], action["tag"]), ("ir.actions.client", "display_notification"))
         self.assertGreaterEqual(first["creados"], 1)
         self.assertEqual(second["creados"], 0)
         self.assertEqual(self.Seg.search_count([]), count)

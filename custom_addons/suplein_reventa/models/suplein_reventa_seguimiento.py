@@ -133,6 +133,23 @@ class SupleinReventaSeguimiento(models.Model):
 
     @api.model
     def action_sync_from_sales(self):
+        """Botón: el cliente web ejecuta como acción lo que devuelve, así que se responde
+        con una notificación (un dict de conteos provocaría un error en la interfaz)."""
+        res = self._sync_from_sales()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": "Seguimientos sincronizados",
+                "message": "%(creados)s nuevos, %(existentes)s ya existentes, "
+                           "%(recompras)s recompras detectadas." % res,
+                "type": "success",
+                "next": {"type": "ir.actions.client", "tag": "soft_reload"},
+            },
+        }
+
+    @api.model
+    def _sync_from_sales(self):
         lines = self.env["sale.order.line"].search(self._sale_lines_domain())
         existentes = self.search([("sale_order_line_id", "in", lines.ids)])
         ya = set(existentes.mapped("sale_order_line_id").ids)
@@ -174,4 +191,4 @@ class SupleinReventaSeguimiento(models.Model):
 
     @api.model
     def _cron_actualizar_reventa(self):
-        self.action_sync_from_sales()
+        self._sync_from_sales()
