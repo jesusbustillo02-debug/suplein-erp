@@ -20,6 +20,7 @@
                 <field name="product_id"/>
                 <field name="fecha_compra"/>
                 <field name="unidades_compradas" optional="hide"/>
+                <field name="servicios_arrastrados" optional="show" string="Servicios arrastrados"/>
                 <field name="dias_consumo_estimados" optional="show"/>
                 <field name="fecha_fin_estimada"/>
                 <field name="fecha_contacto_sugerida"/>
@@ -66,6 +67,11 @@
                         </group>
                         <group string="Consumo estimado">
                             <field name="servicios_por_unidad"/>
+                            <field name="servicios_comprados"/>
+                            <field name="seguimiento_anterior_id" invisible="not seguimiento_anterior_id"/>
+                            <field name="servicios_arrastrados" invisible="not seguimiento_anterior_id"
+                                   decoration-info="servicios_arrastrados &gt; 0"/>
+                            <field name="servicios_totales"/>
                             <field name="tomas_diarias"/>
                             <field name="dias_anticipacion"/>
                             <field name="dias_consumo_estimados"/>

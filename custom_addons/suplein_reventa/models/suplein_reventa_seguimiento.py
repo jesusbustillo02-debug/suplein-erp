@@ -4,6 +4,11 @@
 `action_sync_from_sales()` solo LEE órdenes confirmadas (ORM, permisos del usuario, sin
 sudo) y crea/actualiza registros de este modelo; nunca escribe en sale.order, sale.order.line,
 res.partner, product.* ni stock.
+
+Arrastre de servicios: cada seguimiento se enlaza con la compra anterior del mismo cliente y
+producto. Si al momento de la nueva compra a esa compra anterior aún le quedaban servicios
+(servicios_totales − días transcurridos × tomas diarias > 0), esos servicios se suman a la
+nueva compra y la estimación (fin, fecha de contacto) se calcula sobre el total.
 """
 from datetime import timedelta
 
@@ -40,11 +45,28 @@ class SupleinReventaSeguimiento(models.Model):
     tomas_diarias = fields.Float(related="product_id.suplein_daily_servings")
     dias_anticipacion = fields.Integer(related="product_id.suplein_reorder_lead_days")
 
+    # Compra anterior del mismo cliente y producto (por fecha_compra, id). La mantiene
+    # _enlazar_compras_previas() al crear, modificar o borrar seguimientos.
+    seguimiento_anterior_id = fields.Many2one(
+        "suplein.reventa.seguimiento", string="Compra anterior", index=True, readonly=True,
+        ondelete="set null", copy=False)
+    servicios_comprados = fields.Float(
+        string="Servicios comprados", compute="_compute_fechas", store=True, recursive=True,
+        digits=(16, 2), help="Unidades compradas × servicios por unidad.")
+    servicios_arrastrados = fields.Float(
+        string="Servicios restantes de la compra anterior", compute="_compute_fechas", store=True,
+        recursive=True, digits=(16, 2),
+        help="Servicios que aún le quedaban al cliente de su compra anterior en la fecha de esta "
+             "compra (0 si ya se le había acabado).")
+    servicios_totales = fields.Float(
+        string="Servicios disponibles", compute="_compute_fechas", store=True, recursive=True,
+        digits=(16, 2), help="Servicios comprados + servicios restantes de la compra anterior.")
     dias_consumo_estimados = fields.Integer(
-        string="Días de consumo estimados", compute="_compute_fechas", store=True)
-    fecha_fin_estimada = fields.Date(string="Fin estimado", compute="_compute_fechas", store=True)
+        string="Días de consumo estimados", compute="_compute_fechas", store=True, recursive=True)
+    fecha_fin_estimada = fields.Date(string="Fin estimado", compute="_compute_fechas", store=True,
+                                     recursive=True)
     fecha_contacto_sugerida = fields.Date(string="Contactar el", compute="_compute_fechas",
-                                          store=True, index=True)
+                                          store=True, recursive=True, index=True)
     dias_restantes = fields.Integer(string="Días restantes", compute="_compute_dias_restantes",
                                     help="Días hasta el fin estimado respecto a hoy (negativo = ya se agotó).")
     estado = fields.Selection([
@@ -69,11 +91,24 @@ class SupleinReventaSeguimiento(models.Model):
 
     @api.depends("fecha_compra", "unidades_compradas", "product_id.suplein_servings_per_unit_variant",
                  "product_id.product_tmpl_id.suplein_servings_per_unit",
-                 "product_id.suplein_daily_servings", "product_id.suplein_reorder_lead_days")
+                 "product_id.suplein_daily_servings", "product_id.suplein_reorder_lead_days",
+                 "seguimiento_anterior_id", "seguimiento_anterior_id.fecha_compra",
+                 "seguimiento_anterior_id.servicios_totales")
     def _compute_fechas(self):
         for rec in self:
-            servicios = (rec.unidades_compradas or 0.0) * (rec.product_id.suplein_servings_effective or 0)
-            dias = max(1, int(round(servicios / max(0.1, rec.product_id.suplein_daily_servings or 0.0))))
+            tomas = max(0.1, rec.product_id.suplein_daily_servings or 0.0)
+            comprados = (rec.unidades_compradas or 0.0) * (rec.product_id.suplein_servings_effective or 0)
+            arrastrados = 0.0
+            anterior = rec.seguimiento_anterior_id
+            if anterior and anterior.fecha_compra and rec.fecha_compra:
+                # Lo que quedaba de la compra anterior (con su propio arrastre) el día de esta compra.
+                dias_transcurridos = max(0, (rec.fecha_compra - anterior.fecha_compra).days)
+                arrastrados = max(0.0, anterior.servicios_totales - dias_transcurridos * tomas)
+            servicios = comprados + arrastrados
+            rec.servicios_comprados = comprados
+            rec.servicios_arrastrados = arrastrados
+            rec.servicios_totales = servicios
+            dias = max(1, int(round(servicios / tomas)))
             rec.dias_consumo_estimados = dias
             if rec.fecha_compra:
                 rec.fecha_fin_estimada = rec.fecha_compra + timedelta(days=dias)
@@ -81,6 +116,54 @@ class SupleinReventaSeguimiento(models.Model):
                     days=max(0, rec.product_id.suplein_reorder_lead_days or 0))
             else:
                 rec.fecha_fin_estimada = rec.fecha_contacto_sugerida = False
+
+    # ------------------------------------------------------------------
+    # Cadena de compras (cliente + producto)
+    # ------------------------------------------------------------------
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._enlazar_compras_previas()
+        return records
+
+    def write(self, vals):
+        claves = {"partner_id", "product_id", "fecha_compra"}
+        pares_previos = self._pares() if claves & set(vals) else set()
+        res = super().write(vals)
+        if pares_previos:
+            self._enlazar_compras_previas(pares_previos | self._pares())
+        return res
+
+    def unlink(self):
+        pares = self._pares()
+        res = super().unlink()
+        self._enlazar_compras_previas(pares)
+        return res
+
+    def _pares(self):
+        return {(r.partner_id.id, r.product_id.id) for r in self if r.partner_id and r.product_id}
+
+    @api.model
+    def _enlazar_compras_previas(self, pares=None):
+        """Enlaza cada seguimiento con la compra inmediatamente anterior del mismo cliente y
+        producto (orden fecha_compra, id). Solo escribe cuando el enlace cambia (idempotente)."""
+        pares = self._pares() if pares is None else pares
+        if not pares:
+            return 0
+        todos = self.search([("partner_id", "in", list({p for p, _ in pares})),
+                             ("product_id", "in", list({q for _, q in pares}))],
+                            order="fecha_compra asc, id asc")
+        anterior, cambios = {}, 0
+        for rec in todos:
+            clave = (rec.partner_id.id, rec.product_id.id)
+            if clave not in pares:
+                continue
+            previo = anterior.get(clave, self.browse())
+            if rec.seguimiento_anterior_id != previo:
+                rec.seguimiento_anterior_id = previo
+                cambios += 1
+            anterior[clave] = rec
+        return cambios
 
     @api.depends("fecha_fin_estimada")
     def _compute_dias_restantes(self):
@@ -169,23 +252,19 @@ class SupleinReventaSeguimiento(models.Model):
                 "unidades_compradas": line.product_uom_qty,
             })
         nuevos = self.create(vals_list) if vals_list else self.browse()
+        # Autorreparación: garantiza la cadena de compras de todos los seguimientos.
+        self.search([])._enlazar_compras_previas()
         recompras = self._detect_recompras()
         self.search([("estado", "in", ESTADOS_ABIERTOS)])._update_estados()
         return {"creados": len(nuevos), "existentes": len(existentes), "recompras": recompras}
 
     @api.model
     def _detect_recompras(self):
-        """Marca como recompra_realizada los seguimientos abiertos del mismo cliente y
-        producto para los que existe una compra posterior."""
+        """Marca como recompra_realizada los seguimientos abiertos que ya tienen una compra
+        posterior del mismo cliente y producto: el seguimiento vigente pasa a ser el de la
+        última compra, que incluye los servicios que aún quedaban de esta."""
         abiertos = self.search([("estado", "in", ESTADOS_ABIERTOS)])
-        todos = self.search([("partner_id", "in", abiertos.partner_id.ids),
-                             ("product_id", "in", abiertos.product_id.ids)])
-        ultimas = {}
-        for rec in todos:
-            key = (rec.partner_id.id, rec.product_id.id)
-            ultimas[key] = max(ultimas.get(key, rec.fecha_compra), rec.fecha_compra)
-        recompradas = abiertos.filtered(
-            lambda r: ultimas.get((r.partner_id.id, r.product_id.id), r.fecha_compra) > r.fecha_compra)
+        recompradas = self.search([("seguimiento_anterior_id", "in", abiertos.ids)]).seguimiento_anterior_id
         recompradas.write({"estado": "recompra_realizada"})
         return len(recompradas)
 

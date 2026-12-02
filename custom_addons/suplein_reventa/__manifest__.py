@@ -2,7 +2,7 @@
 {
     "name": "SUPLEIN Seguimiento de Reventa",
     "summary": "Estimación de consumo de suplementos y seguimiento de recompra por cliente",
-    "version": "18.0.1.1.1",
+    "version": "18.0.1.2.0",
     "category": "Sales/Sales",
     "author": "SUPLEIN",
     "license": "LGPL-3",

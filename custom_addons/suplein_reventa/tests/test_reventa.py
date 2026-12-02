@@ -80,6 +80,56 @@ class TestSupleinReventa(TransactionCase):
         self.Seg._detect_recompras()
         self.assertEqual(anterior.estado, "recompra_realizada")
 
+    # --- Arrastre de servicios de la compra anterior (60 servicios/unidad, 2 tomas/día) ---
+    def test_carryover_from_unfinished_purchase(self):
+        anterior = self._seg(dias_atras=10)           # 60 servicios, 30 días; 20 servicios consumidos
+        nueva = self._seg(dias_atras=0)
+        self.assertEqual(nueva.seguimiento_anterior_id, anterior)
+        self.assertEqual(nueva.servicios_comprados, 60)
+        self.assertEqual(nueva.servicios_arrastrados, 40)
+        self.assertEqual(nueva.servicios_totales, 100)
+        self.assertEqual(nueva.dias_consumo_estimados, 50)
+        self.assertEqual(nueva.fecha_fin_estimada, self.today + timedelta(days=50))
+        self.assertEqual(nueva.fecha_contacto_sugerida, self.today + timedelta(days=43))
+        self.Seg._detect_recompras()
+        self.assertEqual(anterior.estado, "recompra_realizada")
+        self.assertEqual(nueva.estado, "pendiente")
+
+    def test_no_carryover_when_finished(self):
+        self._seg(dias_atras=40)                      # se acabó hace 10 días
+        nueva = self._seg(dias_atras=0)
+        self.assertEqual(nueva.servicios_arrastrados, 0)
+        self.assertEqual(nueva.dias_consumo_estimados, 30)
+
+    def test_carryover_chain_and_out_of_order(self):
+        tercera = self._seg(dias_atras=0)
+        primera = self._seg(dias_atras=20, unidades=2.0)   # 120 servicios; se registra después
+        segunda = self._seg(dias_atras=10)
+        self.assertEqual(tercera.seguimiento_anterior_id, segunda)
+        self.assertEqual(segunda.seguimiento_anterior_id, primera)
+        # segunda: 60 + (120 − 10×2) = 160; tercera: 60 + (160 − 10×2) = 200 → 100 días
+        self.assertEqual(segunda.servicios_totales, 160)
+        self.assertEqual(tercera.servicios_totales, 200)
+        self.assertEqual(tercera.dias_consumo_estimados, 100)
+        segunda.unlink()                              # se reenlaza y recalcula
+        self.assertEqual(tercera.seguimiento_anterior_id, primera)
+        self.assertEqual(tercera.servicios_arrastrados, 80)   # 120 − 20×2
+
+    def test_carryover_recomputes_on_product_change(self):
+        self._seg(dias_atras=10)
+        nueva = self._seg(dias_atras=0)
+        self.product.suplein_daily_servings = 1.0     # 60 − 10 = 50 restantes; 110 días
+        self.assertEqual(nueva.servicios_arrastrados, 50)
+        self.assertEqual(nueva.dias_consumo_estimados, 110)
+
+    def test_other_product_or_partner_not_chained(self):
+        otro = self.env["res.partner"].create({"name": "Otro cliente reventa"})
+        self._seg(dias_atras=5)
+        ajeno = self.Seg.create({"partner_id": otro.id, "product_id": self.product.id,
+                                 "fecha_compra": self.today})
+        self.assertFalse(ajeno.seguimiento_anterior_id)
+        self.assertEqual(ajeno.servicios_arrastrados, 0)
+
     def test_variant_servings_override(self):
         seg = self._seg()
         self.assertEqual(seg.dias_consumo_estimados, 30)          # 60 servicios / 2 tomas
