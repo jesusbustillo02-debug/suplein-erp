@@ -5,8 +5,8 @@
         <field name="model">suplein.reventa.seguimiento</field>
         <field name="arch" type="xml">
             <list string="Seguimientos de reventa"
-                  decoration-danger="estado in ('pendiente', 'por_vencer') and dias_restantes &lt; 0"
-                  decoration-warning="estado == 'por_vencer' and dias_restantes &gt;= 0"
+                  decoration-danger="alerta_reventa in ('aviso_0d', 'agotado')"
+                  decoration-warning="alerta_reventa in ('aviso_15d', 'aviso_7d')"
                   decoration-success="estado == 'recompra_realizada'"
                   decoration-muted="estado == 'descartado'"
                   decoration-info="estado == 'contactado'">
@@ -20,11 +20,21 @@
                 <field name="product_id"/>
                 <field name="fecha_compra"/>
                 <field name="unidades_compradas" optional="hide"/>
+                <field name="servicios_por_unidad" optional="show"/>
                 <field name="servicios_arrastrados" optional="show" string="Servicios arrastrados"/>
                 <field name="dias_consumo_estimados" optional="show"/>
-                <field name="fecha_fin_estimada"/>
-                <field name="fecha_contacto_sugerida"/>
+                <field name="fecha_aviso_15d" optional="show"/>
+                <field name="fecha_aviso_7d" optional="show"/>
+                <field name="fecha_aviso_0d" optional="show"/>
                 <field name="dias_restantes"/>
+                <field name="alerta_reventa" widget="badge"
+                       decoration-success="alerta_reventa == 'sin_alerta'"
+                       decoration-info="alerta_reventa == 'aviso_15d'"
+                       decoration-warning="alerta_reventa == 'aviso_7d'"
+                       decoration-danger="alerta_reventa in ('aviso_0d', 'agotado')"/>
+                <field name="aviso_15d_enviado" optional="hide"/>
+                <field name="aviso_7d_enviado" optional="hide"/>
+                <field name="aviso_0d_enviado" optional="hide"/>
                 <field name="user_id" optional="hide" widget="many2one_avatar_user"/>
                 <field name="estado" widget="badge"
                        decoration-warning="estado == 'por_vencer'"
@@ -43,6 +53,12 @@
                 <header>
                     <button name="action_marcar_contactado" type="object" string="Marcar contactado"
                             class="btn-primary" invisible="estado not in ('pendiente', 'por_vencer')"/>
+                    <button name="action_marcar_aviso_15d_enviado" type="object" string="Aviso 15 días enviado"
+                            invisible="alerta_reventa != 'aviso_15d' or aviso_15d_enviado"/>
+                    <button name="action_marcar_aviso_7d_enviado" type="object" string="Aviso 7 días enviado"
+                            invisible="alerta_reventa != 'aviso_7d' or aviso_7d_enviado"/>
+                    <button name="action_marcar_aviso_0d_enviado" type="object" string="Aviso 0 días enviado"
+                            invisible="alerta_reventa != 'aviso_0d' or aviso_0d_enviado"/>
                     <button name="action_marcar_recompra" type="object" string="Recompra realizada"
                             invisible="estado in ('recompra_realizada', 'descartado')"/>
                     <button name="action_descartar" type="object" string="Descartar"
@@ -55,6 +71,11 @@
                 <sheet>
                     <div class="oe_title">
                         <h1><field name="partner_id" placeholder="Cliente"/></h1>
+                        <field name="alerta_reventa" widget="badge" invisible="not alerta_reventa"
+                               decoration-success="alerta_reventa == 'sin_alerta'"
+                               decoration-info="alerta_reventa == 'aviso_15d'"
+                               decoration-warning="alerta_reventa == 'aviso_7d'"
+                               decoration-danger="alerta_reventa in ('aviso_0d', 'agotado')"/>
                     </div>
                     <group>
                         <group string="Compra">
@@ -65,21 +86,25 @@
                             <field name="user_id" widget="many2one_avatar_user"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                         </group>
-                        <group string="Consumo estimado">
+                        <group string="Consumo estimado (1 servicio = 1 día)">
                             <field name="servicios_por_unidad"/>
                             <field name="servicios_comprados"/>
                             <field name="seguimiento_anterior_id" invisible="not seguimiento_anterior_id"/>
                             <field name="servicios_arrastrados" invisible="not seguimiento_anterior_id"
                                    decoration-info="servicios_arrastrados &gt; 0"/>
-                            <field name="servicios_totales"/>
-                            <field name="tomas_diarias"/>
-                            <field name="dias_anticipacion"/>
                             <field name="dias_consumo_estimados"/>
                             <field name="fecha_fin_estimada"/>
-                            <field name="fecha_contacto_sugerida"/>
                             <field name="dias_restantes"
-                                   decoration-danger="dias_restantes &lt; 0"
-                                   decoration-warning="dias_restantes &gt;= 0 and dias_restantes &lt;= dias_anticipacion"/>
+                                   decoration-danger="dias_restantes &lt;= 0"
+                                   decoration-warning="dias_restantes &gt; 0 and dias_restantes &lt;= 15"/>
+                        </group>
+                        <group string="Avisos de recompra">
+                            <field name="fecha_aviso_15d"/>
+                            <field name="aviso_15d_enviado"/>
+                            <field name="fecha_aviso_7d"/>
+                            <field name="aviso_7d_enviado"/>
+                            <field name="fecha_aviso_0d"/>
+                            <field name="aviso_0d_enviado"/>
                         </group>
                     </group>
                     <field name="notas" placeholder="Notas del contacto con el cliente..."/>
@@ -99,13 +124,23 @@
                 <field name="sale_order_id"/>
                 <filter name="abiertos" string="Abiertos" domain="[('estado', 'in', ('pendiente', 'por_vencer'))]"/>
                 <filter name="por_vencer" string="Por vencer" domain="[('estado', '=', 'por_vencer')]"/>
-                <filter name="contactar_hoy" string="Contactar hasta hoy"
-                        domain="[('estado', 'in', ('pendiente', 'por_vencer')), ('fecha_contacto_sugerida', '&lt;=', context_today().strftime('%Y-%m-%d'))]"/>
                 <filter name="mios" string="Mis seguimientos" domain="[('user_id', '=', uid)]"/>
                 <separator/>
+                <filter name="aviso_15d" string="Aviso 15 días" domain="[('alerta_reventa', '=', 'aviso_15d')]"/>
+                <filter name="aviso_7d" string="Aviso 7 días" domain="[('alerta_reventa', '=', 'aviso_7d')]"/>
+                <filter name="aviso_0d" string="Aviso 0 días (Hoy)" domain="[('alerta_reventa', '=', 'aviso_0d')]"/>
+                <filter name="agotado" string="Agotados" domain="[('alerta_reventa', '=', 'agotado')]"/>
+                <separator/>
+                <filter name="aviso_pendiente" string="Aviso pendiente de enviar"
+                        domain="['|', '|',
+                                 '&amp;', ('alerta_reventa', '=', 'aviso_15d'), ('aviso_15d_enviado', '=', False),
+                                 '&amp;', ('alerta_reventa', '=', 'aviso_7d'), ('aviso_7d_enviado', '=', False),
+                                 '&amp;', ('alerta_reventa', '=', 'aviso_0d'), ('aviso_0d_enviado', '=', False)]"/>
+                <separator/>
+                <filter name="group_alerta" string="Alerta" context="{'group_by': 'alerta_reventa'}"/>
                 <filter name="group_estado" string="Estado" context="{'group_by': 'estado'}"/>
                 <filter name="group_producto" string="Producto" context="{'group_by': 'product_id'}"/>
-                <filter name="group_mes" string="Mes de contacto" context="{'group_by': 'fecha_contacto_sugerida:month'}"/>
+                <filter name="group_mes" string="Mes de fin estimado" context="{'group_by': 'fecha_fin_estimada:month'}"/>
             </search>
         </field>
     </record>
@@ -118,7 +153,8 @@
         <field name="context">{'search_default_abiertos': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Sin seguimientos todavía.</p>
-            <p>Pulsa "Sincronizar desde ventas" para generarlos a partir de las órdenes confirmadas.</p>
+            <p>Se crean solos al confirmar una venta de un producto con Número de servicios &gt; 0.
+               "Sincronizar desde ventas" importa las compras confirmadas que aún tienen servicios vigentes.</p>
         </field>
     </record>
 

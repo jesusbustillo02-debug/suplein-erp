@@ -6,12 +6,12 @@
         <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='sales']" position="inside">
-                <group string="Consumo y reventa (SUPLEIN)" name="suplein_reventa"
-                       invisible="type != 'consu'">
+                <group string="Consumo y reventa (SUPLEIN)" name="suplein_reventa">
                     <group>
                         <field name="suplein_servings_per_unit"/>
-                        <field name="suplein_daily_servings"/>
-                        <field name="suplein_reorder_lead_days"/>
+                        <div colspan="2" class="text-muted">
+                            1 servicio = 1 día de consumo. Con 0 el producto no genera seguimiento de reventa.
+                        </div>
                     </group>
                 </group>
             </xpath>
@@ -38,14 +38,14 @@
         <field name="inherit_id" ref="product.product_variant_easy_edit_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='default_code']" position="after">
-                <field name="suplein_servings_per_unit_variant" invisible="type != 'consu'"/>
+                <field name="suplein_servings_per_unit_variant" invisible="type == 'service'"/>
             </xpath>
         </field>
     </record>
 
-    <!-- Acción manual (opt-in) en Productos > Acción: sugiere servicios por unidad desde el SKU (-30S) o el nombre. -->
+    <!-- Acción manual (opt-in) en Productos > Acción: sugiere el número de servicios desde el SKU (-30S) o el nombre. -->
     <record id="action_suplein_suggest_servings" model="ir.actions.server">
-        <field name="name">Sugerir servicios por unidad (SKU/nombre)</field>
+        <field name="name">Sugerir número de servicios (SKU/nombre)</field>
         <field name="model_id" ref="product.model_product_template"/>
         <field name="binding_model_id" ref="product.model_product_template"/>
         <field name="binding_view_types">list,form</field>

@@ -1,27 +1,40 @@
 # -*- coding: utf-8 -*-
 """Seguimiento de recompra de suplementos.
 
-`action_sync_from_sales()` solo LEE órdenes confirmadas (ORM, permisos del usuario, sin
-sudo) y crea/actualiza registros de este modelo; nunca escribe en sale.order, sale.order.line,
-res.partner, product.* ni stock.
+Regla de consumo: 1 servicio = 1 día.
+    dias_consumo_estimados = round(unidades_compradas × número_de_servicios) + servicios_arrastrados
+
+Los seguimientos se crean automáticamente al confirmar una venta (`sale.order.action_confirm`)
+y, de forma manual o por cron, con "Sincronizar desde ventas" (solo compras aún vigentes).
+Ambos caminos solo LEEN ventas (ORM, permisos del usuario, sin sudo) y crean registros de este
+modelo; nunca escriben en sale.order, sale.order.line, res.partner, product.* ni stock.
 
 Arrastre de servicios: cada seguimiento se enlaza con la compra anterior del mismo cliente y
-producto. Si al momento de la nueva compra a esa compra anterior aún le quedaban servicios
-(servicios_totales − días transcurridos × tomas diarias > 0), esos servicios se suman a la
-nueva compra y la estimación (fin, fecha de contacto) se calcula sobre el total.
+producto. Si el día de la nueva compra a la anterior aún le quedaban servicios
+(servicios_totales − días transcurridos > 0), se suman a la nueva compra.
+
+Alertas escalonadas (listas para automatizar WhatsApp/SMS): aviso a 15, 7 y 0 días del fin
+estimado, con flags `aviso_XX_enviado` para registrar cada envío.
 """
+import logging
+from collections import defaultdict
 from datetime import timedelta
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 ESTADOS_ABIERTOS = ("pendiente", "por_vencer")
+DIAS_POR_VENCER = 15
+HITOS_AVISO = ("15d", "7d", "0d")
 
 
 class SupleinReventaSeguimiento(models.Model):
     _name = "suplein.reventa.seguimiento"
     _description = "Seguimiento de reventa SUPLEIN"
     _inherit = ["mail.thread", "mail.activity.mixin"]
-    _order = "fecha_contacto_sugerida asc, id desc"
+    _order = "fecha_fin_estimada asc, id desc"
 
     partner_id = fields.Many2one("res.partner", string="Cliente", required=True, index=True,
                                  tracking=True, ondelete="restrict")
@@ -41,34 +54,52 @@ class SupleinReventaSeguimiento(models.Model):
                                       digits="Product Unit of Measure")
 
     servicios_por_unidad = fields.Integer(related="product_id.suplein_servings_effective",
-                                          string="Servicios por unidad")
-    tomas_diarias = fields.Float(related="product_id.suplein_daily_servings")
-    dias_anticipacion = fields.Integer(related="product_id.suplein_reorder_lead_days")
+                                          string="Número de servicios")
 
     # Compra anterior del mismo cliente y producto (por fecha_compra, id). La mantiene
     # _enlazar_compras_previas() al crear, modificar o borrar seguimientos.
     seguimiento_anterior_id = fields.Many2one(
         "suplein.reventa.seguimiento", string="Compra anterior", index=True, readonly=True,
         ondelete="set null", copy=False)
-    servicios_comprados = fields.Float(
+    servicios_comprados = fields.Integer(
         string="Servicios comprados", compute="_compute_fechas", store=True, recursive=True,
-        digits=(16, 2), help="Unidades compradas × servicios por unidad.")
-    servicios_arrastrados = fields.Float(
+        help="round(unidades compradas × número de servicios).")
+    servicios_arrastrados = fields.Integer(
         string="Servicios restantes de la compra anterior", compute="_compute_fechas", store=True,
-        recursive=True, digits=(16, 2),
+        recursive=True,
         help="Servicios que aún le quedaban al cliente de su compra anterior en la fecha de esta "
              "compra (0 si ya se le había acabado).")
-    servicios_totales = fields.Float(
+    servicios_totales = fields.Integer(
         string="Servicios disponibles", compute="_compute_fechas", store=True, recursive=True,
-        digits=(16, 2), help="Servicios comprados + servicios restantes de la compra anterior.")
+        help="Servicios comprados + servicios restantes de la compra anterior.")
     dias_consumo_estimados = fields.Integer(
-        string="Días de consumo estimados", compute="_compute_fechas", store=True, recursive=True)
+        string="Días de consumo estimados", compute="_compute_fechas", store=True, recursive=True,
+        help="1 servicio = 1 día.")
     fecha_fin_estimada = fields.Date(string="Fin estimado", compute="_compute_fechas", store=True,
-                                     recursive=True)
-    fecha_contacto_sugerida = fields.Date(string="Contactar el", compute="_compute_fechas",
-                                          store=True, recursive=True, index=True)
-    dias_restantes = fields.Integer(string="Días restantes", compute="_compute_dias_restantes",
-                                    help="Días hasta el fin estimado respecto a hoy (negativo = ya se agotó).")
+                                     recursive=True, index=True)
+    fecha_aviso_15d = fields.Date(string="Aviso 15 días", compute="_compute_fechas", store=True,
+                                  recursive=True, help="Fin estimado − 15 días.")
+    fecha_aviso_7d = fields.Date(string="Aviso 7 días", compute="_compute_fechas", store=True,
+                                 recursive=True, help="Fin estimado − 7 días.")
+    fecha_aviso_0d = fields.Date(string="Aviso 0 días", compute="_compute_fechas", store=True,
+                                 recursive=True, help="Día en que se acaba el producto.")
+
+    # Dependen de "hoy": se guardan para poder filtrar y el cron diario los recalcula.
+    dias_restantes = fields.Integer(
+        string="Días restantes", compute="_compute_alerta", store=True,
+        help="Días hasta el fin estimado respecto a hoy (negativo = ya se agotó).")
+    alerta_reventa = fields.Selection([
+        ("sin_alerta", "En consumo (> 15 días)"),
+        ("aviso_15d", "Aviso 15 días (8–15 días)"),
+        ("aviso_7d", "Aviso 7 días (1–7 días)"),
+        ("aviso_0d", "Aviso 0 días (Se acaba hoy)"),
+        ("agotado", "Producto agotado (< 0 días)"),
+    ], string="Alerta de reventa", compute="_compute_alerta", store=True, index=True,
+        help="Solo en seguimientos abiertos (pendiente / por vencer).")
+    aviso_15d_enviado = fields.Boolean(string="Aviso 15 días enviado", copy=False, tracking=True)
+    aviso_7d_enviado = fields.Boolean(string="Aviso 7 días enviado", copy=False, tracking=True)
+    aviso_0d_enviado = fields.Boolean(string="Aviso 0 días enviado", copy=False, tracking=True)
+
     estado = fields.Selection([
         ("pendiente", "Pendiente"),
         ("por_vencer", "Por vencer"),
@@ -90,32 +121,60 @@ class SupleinReventaSeguimiento(models.Model):
                 rec.partner_id.display_name, rec.product_id.default_code or rec.product_id.name]))
 
     @api.depends("fecha_compra", "unidades_compradas", "product_id.suplein_servings_per_unit_variant",
-                 "product_id.product_tmpl_id.suplein_servings_per_unit",
-                 "product_id.suplein_daily_servings", "product_id.suplein_reorder_lead_days",
+                 "product_id.product_tmpl_id.suplein_servings_per_unit", "product_id.type",
                  "seguimiento_anterior_id", "seguimiento_anterior_id.fecha_compra",
                  "seguimiento_anterior_id.servicios_totales")
     def _compute_fechas(self):
         for rec in self:
-            tomas = max(0.1, rec.product_id.suplein_daily_servings or 0.0)
-            comprados = (rec.unidades_compradas or 0.0) * (rec.product_id.suplein_servings_effective or 0)
-            arrastrados = 0.0
+            comprados = int(round((rec.unidades_compradas or 0.0)
+                                  * (rec.product_id.suplein_servings_effective or 0)))
+            arrastrados = 0
             anterior = rec.seguimiento_anterior_id
             if anterior and anterior.fecha_compra and rec.fecha_compra:
                 # Lo que quedaba de la compra anterior (con su propio arrastre) el día de esta compra.
                 dias_transcurridos = max(0, (rec.fecha_compra - anterior.fecha_compra).days)
-                arrastrados = max(0.0, anterior.servicios_totales - dias_transcurridos * tomas)
-            servicios = comprados + arrastrados
+                arrastrados = max(0, anterior.servicios_totales - dias_transcurridos)
+            dias = max(0, comprados) + arrastrados
             rec.servicios_comprados = comprados
             rec.servicios_arrastrados = arrastrados
-            rec.servicios_totales = servicios
-            dias = max(1, int(round(servicios / tomas)))
+            rec.servicios_totales = dias
             rec.dias_consumo_estimados = dias
             if rec.fecha_compra:
-                rec.fecha_fin_estimada = rec.fecha_compra + timedelta(days=dias)
-                rec.fecha_contacto_sugerida = rec.fecha_fin_estimada - timedelta(
-                    days=max(0, rec.product_id.suplein_reorder_lead_days or 0))
+                fin = rec.fecha_compra + timedelta(days=dias)
+                rec.fecha_fin_estimada = rec.fecha_aviso_0d = fin
+                rec.fecha_aviso_15d = fin - timedelta(days=15)
+                rec.fecha_aviso_7d = fin - timedelta(days=7)
             else:
-                rec.fecha_fin_estimada = rec.fecha_contacto_sugerida = False
+                rec.fecha_fin_estimada = rec.fecha_aviso_0d = False
+                rec.fecha_aviso_15d = rec.fecha_aviso_7d = False
+
+    @api.model
+    def _alerta_para(self, dias):
+        if dias < 0:
+            return "agotado"
+        if dias == 0:
+            return "aviso_0d"
+        if dias <= 7:
+            return "aviso_7d"
+        if dias <= 15:
+            return "aviso_15d"
+        return "sin_alerta"
+
+    @api.depends("fecha_fin_estimada", "estado")
+    def _compute_alerta(self):
+        hoy = fields.Date.context_today(self)
+        for rec in self:
+            dias = (rec.fecha_fin_estimada - hoy).days if rec.fecha_fin_estimada else 0
+            rec.dias_restantes = dias
+            rec.alerta_reventa = (self._alerta_para(dias)
+                                  if rec.estado in ESTADOS_ABIERTOS and rec.fecha_fin_estimada
+                                  else False)
+
+    def _refrescar_alertas(self):
+        """Recalcula los campos que dependen de la fecha de hoy (dias_restantes, alerta_reventa)."""
+        for fname in ("dias_restantes", "alerta_reventa"):
+            self.env.add_to_compute(self._fields[fname], self)
+        self.flush_recordset(["dias_restantes", "alerta_reventa"])
 
     # ------------------------------------------------------------------
     # Cadena de compras (cliente + producto)
@@ -165,14 +224,8 @@ class SupleinReventaSeguimiento(models.Model):
             anterior[clave] = rec
         return cambios
 
-    @api.depends("fecha_fin_estimada")
-    def _compute_dias_restantes(self):
-        hoy = fields.Date.context_today(self)
-        for rec in self:
-            rec.dias_restantes = (rec.fecha_fin_estimada - hoy).days if rec.fecha_fin_estimada else 0
-
     # ------------------------------------------------------------------
-    # Acciones de estado
+    # Acciones de estado y de avisos
     # ------------------------------------------------------------------
     def action_marcar_contactado(self):
         self.filtered(lambda r: r.estado in ESTADOS_ABIERTOS).write({"estado": "contactado"})
@@ -191,17 +244,35 @@ class SupleinReventaSeguimiento(models.Model):
         self._update_estados()
         return True
 
+    def action_marcar_aviso_enviado(self, hito):
+        """Registra el envío de un aviso ('15d', '7d' o '0d'). Pensado para que la futura
+        automatización de WhatsApp/SMS lo llame tras cada envío correcto."""
+        if hito not in HITOS_AVISO:
+            raise UserError("Hito de aviso no válido: %s (use 15d, 7d o 0d)." % hito)
+        self.write({"aviso_%s_enviado" % hito: True})
+        return True
+
+    def action_marcar_aviso_15d_enviado(self):
+        return self.action_marcar_aviso_enviado("15d")
+
+    def action_marcar_aviso_7d_enviado(self):
+        return self.action_marcar_aviso_enviado("7d")
+
+    def action_marcar_aviso_0d_enviado(self):
+        return self.action_marcar_aviso_enviado("0d")
+
     def _update_estados(self):
-        """pendiente -> por_vencer cuando dias_restantes <= dias_anticipacion."""
+        """pendiente -> por_vencer cuando dias_restantes <= 15 (incluye los ya agotados, que
+        siguen abiertos hasta contactarlos); por_vencer -> pendiente si vuelve a > 15."""
         hoy = fields.Date.context_today(self)
         abiertos = self.filtered(lambda r: r.estado in ESTADOS_ABIERTOS and r.fecha_fin_estimada)
-        vencen = abiertos.filtered(lambda r: (r.fecha_fin_estimada - hoy).days <= (r.dias_anticipacion or 0))
-        (vencen.filtered(lambda r: r.estado == "pendiente")).write({"estado": "por_vencer"})
+        vencen = abiertos.filtered(lambda r: (r.fecha_fin_estimada - hoy).days <= DIAS_POR_VENCER)
+        vencen.filtered(lambda r: r.estado == "pendiente").write({"estado": "por_vencer"})
         (abiertos - vencen).filtered(lambda r: r.estado == "por_vencer").write({"estado": "pendiente"})
         return len(vencen)
 
     # ------------------------------------------------------------------
-    # Sincronización desde ventas (idempotente, solo lectura de ventas)
+    # Registro desde ventas (idempotente, solo lectura de ventas)
     # ------------------------------------------------------------------
     @api.model
     def _sale_lines_domain(self):
@@ -209,10 +280,107 @@ class SupleinReventaSeguimiento(models.Model):
             ("order_id.state", "=", "sale"),
             ("order_id.company_id", "=", self.env.company.id),
             ("display_type", "=", False),
-            ("product_id.type", "=", "consu"),
-            ("product_id.is_storable", "=", True),
+            ("product_id", "!=", False),
             ("product_uom_qty", ">", 0),
         ]
+
+    @api.model
+    def _fecha_linea(self, line):
+        return fields.Date.context_today(self, line.order_id.date_order)
+
+    @api.model
+    def _clave_linea(self, line):
+        return (line.order_id.partner_id.commercial_partner_id.id, line.product_id.id)
+
+    @api.model
+    def _lineas_a_importar(self, pares=None, forzar=None):
+        """Simula la cadena de compras por cliente y producto (1 servicio = 1 día, con arrastre)
+        y devuelve las líneas confirmadas a registrar: las de cada tramo continuo de consumo
+        que sigue vigente hoy (fin >= hoy) o que contiene una línea de `forzar`. Así se ignoran
+        las compras históricas ya agotadas sin perder el arrastre de las que alimentan la vigente.
+        """
+        forzar = forzar or self.env["sale.order.line"]
+        domain = self._sale_lines_domain()
+        if pares is not None:
+            if not pares:
+                return self.env["sale.order.line"]
+            domain += [("order_id.partner_id.commercial_partner_id", "in", list({p for p, _ in pares})),
+                       ("product_id", "in", list({q for _, q in pares}))]
+        lines = self.env["sale.order.line"].search(domain).filtered(
+            lambda l: l.product_id.suplein_servings_effective > 0)
+        grupos = defaultdict(list)
+        for line in lines:
+            clave = self._clave_linea(line)
+            if pares is None or clave in pares:
+                grupos[clave].append(line)
+
+        hoy = fields.Date.context_today(self)
+        resultado = self.env["sale.order.line"]
+        for grupo in grupos.values():
+            grupo.sort(key=lambda l: (self._fecha_linea(l), l.id))
+            tramos, tramo, fin = [], [], None
+            for line in grupo:
+                fecha = self._fecha_linea(line)
+                arrastre = max(0, (fin - fecha).days) if fin else 0
+                if tramo and not arrastre:
+                    tramos.append((tramo, fin))
+                    tramo = []
+                servicios = int(round(line.product_uom_qty * line.product_id.suplein_servings_effective))
+                fin = fecha + timedelta(days=servicios + arrastre)
+                tramo.append(line)
+            if tramo:
+                tramos.append((tramo, fin))
+            for tramo, fin_tramo in tramos:
+                if fin_tramo >= hoy or any(l in forzar for l in tramo):
+                    resultado |= self.env["sale.order.line"].concat(*tramo)
+        return resultado
+
+    @api.model
+    def _crear_desde_lineas(self, lines):
+        """Crea un seguimiento por línea que aún no lo tenga (nunca duplica por línea)."""
+        ya = set(self.search([("sale_order_line_id", "in", lines.ids)]).sale_order_line_id.ids)
+        vals_list = []
+        for line in lines.sorted(lambda l: (self._fecha_linea(l), l.id)):
+            if line.id in ya:
+                continue
+            order = line.order_id
+            vals_list.append({
+                "partner_id": order.partner_id.commercial_partner_id.id,
+                "product_id": line.product_id.id,
+                "sale_order_id": order.id,
+                "sale_order_line_id": line.id,
+                "company_id": order.company_id.id,
+                "user_id": order.user_id.id or self.env.user.id,
+                "fecha_compra": self._fecha_linea(line),
+                "unidades_compradas": line.product_uom_qty,
+            })
+        return self.create(vals_list) if vals_list else self.browse()
+
+    @api.model
+    def _registrar_desde_ordenes(self, orders):
+        """Llamado al confirmar ventas: registra sus líneas con servicios > 0 (y las compras
+        vigentes previas del mismo cliente/producto que aportan arrastre)."""
+        if not self.has_access("create"):
+            _logger.info("suplein_reventa: el usuario %s no puede crear seguimientos; la "
+                         "venta puede importarse luego con Sincronizar desde ventas.", self.env.uid)
+            return self.browse()
+        lines = orders.order_line.filtered(
+            lambda l: not l.display_type and l.product_id and l.product_uom_qty > 0
+            and l.product_id.suplein_servings_effective > 0 and l.order_id.state == "sale")
+        if not lines:
+            return self.browse()
+        pares = {self._clave_linea(l) for l in lines}
+        nuevos = self._crear_desde_lineas(self._lineas_a_importar(pares, forzar=lines))
+        self._post_registro()
+        return nuevos
+
+    @api.model
+    def _post_registro(self):
+        recompras = self._detect_recompras()
+        abiertos = self.search([("estado", "in", ESTADOS_ABIERTOS)])
+        abiertos._update_estados()
+        abiertos._refrescar_alertas()
+        return recompras
 
     @api.model
     def action_sync_from_sales(self):
@@ -224,8 +392,8 @@ class SupleinReventaSeguimiento(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": "Seguimientos sincronizados",
-                "message": "%(creados)s nuevos, %(existentes)s ya existentes, "
-                           "%(recompras)s recompras detectadas." % res,
+                "message": "%(creados)s nuevos (solo compras vigentes), %(existentes)s ya "
+                           "existentes, %(recompras)s recompras detectadas." % res,
                 "type": "success",
                 "next": {"type": "ir.actions.client", "tag": "soft_reload"},
             },
@@ -233,30 +401,14 @@ class SupleinReventaSeguimiento(models.Model):
 
     @api.model
     def _sync_from_sales(self):
-        lines = self.env["sale.order.line"].search(self._sale_lines_domain())
-        existentes = self.search([("sale_order_line_id", "in", lines.ids)])
-        ya = set(existentes.mapped("sale_order_line_id").ids)
-        vals_list = []
-        for line in lines:
-            if line.id in ya:
-                continue
-            order = line.order_id
-            vals_list.append({
-                "partner_id": order.partner_id.commercial_partner_id.id,
-                "product_id": line.product_id.id,
-                "sale_order_id": order.id,
-                "sale_order_line_id": line.id,
-                "company_id": order.company_id.id,
-                "user_id": order.user_id.id or self.env.user.id,
-                "fecha_compra": fields.Date.context_today(self, order.date_order),
-                "unidades_compradas": line.product_uom_qty,
-            })
-        nuevos = self.create(vals_list) if vals_list else self.browse()
+        """Importa solo compras con servicios vigentes hoy (fin estimado >= hoy)."""
+        lines = self._lineas_a_importar()
+        existentes = self.search_count([("sale_order_line_id", "in", lines.ids)])
+        nuevos = self._crear_desde_lineas(lines)
         # Autorreparación: garantiza la cadena de compras de todos los seguimientos.
         self.search([])._enlazar_compras_previas()
-        recompras = self._detect_recompras()
-        self.search([("estado", "in", ESTADOS_ABIERTOS)])._update_estados()
-        return {"creados": len(nuevos), "existentes": len(existentes), "recompras": recompras}
+        recompras = self._post_registro()
+        return {"creados": len(nuevos), "existentes": existentes, "recompras": recompras}
 
     @api.model
     def _detect_recompras(self):
@@ -270,4 +422,8 @@ class SupleinReventaSeguimiento(models.Model):
 
     @api.model
     def _cron_actualizar_reventa(self):
-        self._sync_from_sales()
+        """Diario: recalcula días restantes, alerta y estado. No importa ventas (eso ocurre al
+        confirmarlas o con el botón), para no repoblar el panel con compras anteriores."""
+        abiertos = self.search([("estado", "in", ESTADOS_ABIERTOS)])
+        abiertos._update_estados()
+        self.search([])._refrescar_alertas()
