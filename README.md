@@ -124,4 +124,17 @@ docker compose exec -T odoo rm -rf /tmp/suplein_sale_report
 
 Reemplaza la línea genérica `HIST-VENTA-ODOO` por las líneas reales (SKU → alias heredados → nombre → producto histórico no almacenable `HIST-...`), con la orden momentáneamente en borrador y `skip_procurement` (nunca `action_confirm`), conserva estado y `date_order`, y deja una nota interna con unidades, subtotal, costo, ganancia y margen. Al final congela la facturación histórica (`qty_to_invoice = 0`, "Nada que facturar", sin crear facturas) y bloquea las órdenes. Compara `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` antes y después y aborta si cambian.
 
+Cargar costo e inventario actual en `BQ/Existencias` (export "Variante del producto (product.product)" de Odoo Online):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_variants
+docker cp "backups/import/Variante del producto (product.product).xlsx" suplein-erp-odoo:/tmp/suplein_variants/variants.xlsx
+docker cp scripts/sync_variant_inventory_odoo.py suplein-erp-odoo:/tmp/suplein_variants/sync.py
+# DRY_RUN=1 simula (rollback); repetir con DRY_RUN=0 para persistir (re-ejecutable).
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_variants/sync.py'
+docker compose exec -T odoo rm -rf /tmp/suplein_variants
+```
+
+Empareja solo por SKU (nunca crea productos), actualiza `standard_price` si el costo es > 0 y fija el stock total de cada variante en la ubicación con `stock.quant` + `action_apply_inventory()` solo si hay diferencia. Usa el lote del archivo o `MIG-BQ-<SKU>`; el vencimiento solo se asigna si el archivo trae una fecha válida (nunca se inventa; Odoo pondría "hoy" por defecto y se anula). Aborta si las ventas históricas cambian.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
