@@ -78,6 +78,31 @@ class TestSupleinReventa(TransactionCase):
         self.Seg._detect_recompras()
         self.assertEqual(anterior.estado, "recompra_realizada")
 
+    def test_variant_servings_override(self):
+        seg = self._seg()
+        self.assertEqual(seg.dias_consumo_estimados, 30)          # 60 servicios / 2 tomas
+        self.product.suplein_servings_per_unit_variant = 120
+        self.assertEqual(self.product.suplein_servings_effective, 120)
+        self.assertEqual(seg.servicios_por_unidad, 120)
+        self.assertEqual(seg.dias_consumo_estimados, 60)          # se recalcula al cambiar la variante
+        self.product.suplein_servings_per_unit_variant = 0
+        self.assertEqual(seg.dias_consumo_estimados, 30)          # vuelve al valor del producto
+
+    def test_suggest_servings_multivariant(self):
+        attr = self.env["product.attribute"].create({"name": "Presentación test", "create_variant": "always"})
+        v1, v2 = self.env["product.attribute.value"].create([
+            {"attribute_id": attr.id, "name": "150 g"}, {"attribute_id": attr.id, "name": "300 g"}])
+        tmpl = self.env["product.template"].create({
+            "name": "Creatina multi test", "type": "consu",
+            "attribute_line_ids": [(0, 0, {"attribute_id": attr.id, "value_ids": [(6, 0, [v1.id, v2.id])]})],
+        })
+        a, b = tmpl.product_variant_ids
+        a.default_code, b.default_code = "TEST-CRE-50S", "TEST-CRE-100S"
+        tmpl.action_suplein_suggest_servings()
+        self.assertEqual(a.suplein_servings_effective, 50)
+        self.assertEqual(b.suplein_servings_effective, 100)
+        self.assertEqual(tmpl.suplein_servings_per_unit, 30)      # la plantilla no se toca
+
     def test_suggest_servings_from_sku(self):
         tmpl = self.env["product.template"].create({"name": "Pre 45 servicios", "default_code": "PRE-X-45S",
                                                     "type": "consu"})

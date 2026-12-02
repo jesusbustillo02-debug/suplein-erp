@@ -35,7 +35,8 @@ class SupleinReventaSeguimiento(models.Model):
     unidades_compradas = fields.Float(string="Unidades compradas", default=1.0,
                                       digits="Product Unit of Measure")
 
-    servicios_por_unidad = fields.Integer(related="product_id.suplein_servings_per_unit")
+    servicios_por_unidad = fields.Integer(related="product_id.suplein_servings_effective",
+                                          string="Servicios por unidad")
     tomas_diarias = fields.Float(related="product_id.suplein_daily_servings")
     dias_anticipacion = fields.Integer(related="product_id.suplein_reorder_lead_days")
 
@@ -66,11 +67,12 @@ class SupleinReventaSeguimiento(models.Model):
             rec.display_name = " / ".join(filter(None, [
                 rec.partner_id.display_name, rec.product_id.default_code or rec.product_id.name]))
 
-    @api.depends("fecha_compra", "unidades_compradas", "product_id.suplein_servings_per_unit",
+    @api.depends("fecha_compra", "unidades_compradas", "product_id.suplein_servings_per_unit_variant",
+                 "product_id.product_tmpl_id.suplein_servings_per_unit",
                  "product_id.suplein_daily_servings", "product_id.suplein_reorder_lead_days")
     def _compute_fechas(self):
         for rec in self:
-            servicios = (rec.unidades_compradas or 0.0) * (rec.product_id.suplein_servings_per_unit or 0)
+            servicios = (rec.unidades_compradas or 0.0) * (rec.product_id.suplein_servings_effective or 0)
             dias = max(1, int(round(servicios / max(0.1, rec.product_id.suplein_daily_servings or 0.0))))
             rec.dias_consumo_estimados = dias
             if rec.fecha_compra:

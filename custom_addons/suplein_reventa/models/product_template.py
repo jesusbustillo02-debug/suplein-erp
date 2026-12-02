@@ -35,14 +35,41 @@ class ProductTemplate(models.Model):
     def action_suplein_suggest_servings(self):
         """Acción manual (opt-in): rellena servicios por unidad desde SKU/nombre.
 
-        Solo cambia productos de una variante cuyo valor sigue en el predeterminado (30).
+        - Productos de 1 variante: solo si la plantilla sigue en el predeterminado (30).
+        - Productos multivariante: en cada variante sin valor propio (0), sin tocar la plantilla.
+        Devuelve el número de plantillas/variantes actualizadas.
         """
         updated = 0
         for tmpl in self:
-            if len(tmpl.product_variant_ids) != 1 or tmpl.suplein_servings_per_unit != 30:
+            variants = tmpl.product_variant_ids
+            if len(variants) == 1:
+                if tmpl.suplein_servings_per_unit != 30:
+                    continue
+                guess = self._suplein_guess_servings(variants)
+                if guess and guess != tmpl.suplein_servings_per_unit:
+                    tmpl.suplein_servings_per_unit = guess
+                    updated += 1
                 continue
-            guess = self._suplein_guess_servings(tmpl.product_variant_ids)
-            if guess and guess != tmpl.suplein_servings_per_unit:
-                tmpl.suplein_servings_per_unit = guess
-                updated += 1
+            for variant in variants.filtered(lambda v: not v.suplein_servings_per_unit_variant):
+                guess = self._suplein_guess_servings(variant)
+                if guess:
+                    variant.suplein_servings_per_unit_variant = guess
+                    updated += 1
         return updated
+
+
+class ProductProduct(models.Model):
+    _inherit = "product.product"
+
+    suplein_servings_per_unit_variant = fields.Integer(
+        string="Servicios por unidad (variante)", default=0,
+        help="Servicios de esta variante. 0 = usar el valor del producto (plantilla).")
+    suplein_servings_effective = fields.Integer(
+        string="Servicios por unidad (efectivo)", compute="_compute_suplein_servings_effective",
+        help="Valor de la variante si está definido; si no, el del producto.")
+
+    @api.depends("suplein_servings_per_unit_variant", "product_tmpl_id.suplein_servings_per_unit")
+    def _compute_suplein_servings_effective(self):
+        for product in self:
+            product.suplein_servings_effective = (product.suplein_servings_per_unit_variant
+                                                  or product.product_tmpl_id.suplein_servings_per_unit)

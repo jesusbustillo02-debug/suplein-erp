@@ -153,7 +153,7 @@ docker compose restart odoo
 
 Estima cuándo se le acaba el suplemento a cada cliente y prioriza a quién contactar para la recompra (menú **Ventas → Reventa → Seguimientos de recompra**).
 
-- **Producto** (pestaña Ventas): `suplein_servings_per_unit` (30 por defecto), `suplein_daily_servings` (1.0) y `suplein_reorder_lead_days` (7). La acción opcional *Sugerir servicios por unidad (SKU/nombre)* (Productos → Acción) toma el valor del sufijo del SKU (`-60S`) o del nombre.
+- **Producto** (pestaña Ventas): `suplein_servings_per_unit` (30 por defecto), `suplein_daily_servings` (1.0) y `suplein_reorder_lead_days` (7). Cada variante puede tener su propio valor (`suplein_servings_per_unit_variant`; 0 = usar el del producto), útil en productos multivariante como 150/300 g. La acción opcional *Sugerir servicios por unidad (SKU/nombre)* (Productos → Acción) toma el valor del sufijo del SKU (`-60S`) o del nombre: en la plantilla si tiene una sola variante y en cada variante si tiene varias.
 - **Seguimiento** (`suplein.reventa.seguimiento`): días de consumo = `max(1, round(unidades × servicios / max(0.1, tomas_día)))`, fin estimado, fecha sugerida de contacto (fin − anticipación), días restantes y estado (pendiente / por vencer / contactado / recompra realizada / descartado), con colores, chatter y actividades.
 - **Sincronizar desde ventas** (botón y cron diario): crea un seguimiento por línea confirmada de producto almacenable (único por línea, idempotente), marca recompras cuando el cliente vuelve a comprar el mismo producto y pasa a *por vencer* cuando `días restantes ≤ anticipación`. Solo lee ventas; no modifica órdenes, clientes, productos ni stock.
 

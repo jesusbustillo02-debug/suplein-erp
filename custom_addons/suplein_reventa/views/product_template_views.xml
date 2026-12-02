@@ -18,6 +18,31 @@
         </field>
     </record>
 
+    <!-- Formulario de variante (product.product): valor propio + efectivo. -->
+    <record id="product_normal_form_view_suplein_reventa" model="ir.ui.view">
+        <field name="name">product.product.form.suplein.reventa</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_normal_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='suplein_servings_per_unit']" position="after">
+                <field name="suplein_servings_per_unit_variant"/>
+                <field name="suplein_servings_effective"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Edición rápida de variante (desde la plantilla multivariante). -->
+    <record id="product_variant_easy_edit_view_suplein_reventa" model="ir.ui.view">
+        <field name="name">product.product.variant.easy.edit.suplein.reventa</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_variant_easy_edit_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='default_code']" position="after">
+                <field name="suplein_servings_per_unit_variant" invisible="type != 'consu'"/>
+            </xpath>
+        </field>
+    </record>
+
     <!-- Acción manual (opt-in) en Productos > Acción: sugiere servicios por unidad desde el SKU (-30S) o el nombre. -->
     <record id="action_suplein_suggest_servings" model="ir.actions.server">
         <field name="name">Sugerir servicios por unidad (SKU/nombre)</field>
