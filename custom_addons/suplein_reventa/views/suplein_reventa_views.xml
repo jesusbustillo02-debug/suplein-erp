@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_reventa_seguimiento_view_list" model="ir.ui.view">
+        <field name="name">suplein.reventa.seguimiento.list</field>
+        <field name="model">suplein.reventa.seguimiento</field>
+        <field name="arch" type="xml">
+            <list string="Seguimientos de reventa"
+                  decoration-danger="estado in ('pendiente', 'por_vencer') and dias_restantes &lt; 0"
+                  decoration-warning="estado == 'por_vencer' and dias_restantes &gt;= 0"
+                  decoration-success="estado == 'recompra_realizada'"
+                  decoration-muted="estado == 'descartado'"
+                  decoration-info="estado == 'contactado'">
+                <header>
+                    <button name="action_sync_from_sales" type="object" string="Sincronizar desde ventas"
+                            display="always" class="btn-primary"/>
+                    <button name="action_marcar_contactado" type="object" string="Marcar contactado"/>
+                    <button name="action_marcar_recompra" type="object" string="Marcar recompra"/>
+                </header>
+                <field name="partner_id"/>
+                <field name="product_id"/>
+                <field name="fecha_compra"/>
+                <field name="unidades_compradas" optional="hide"/>
+                <field name="dias_consumo_estimados" optional="show"/>
+                <field name="fecha_fin_estimada"/>
+                <field name="fecha_contacto_sugerida"/>
+                <field name="dias_restantes"/>
+                <field name="user_id" optional="hide" widget="many2one_avatar_user"/>
+                <field name="estado" widget="badge"
+                       decoration-warning="estado == 'por_vencer'"
+                       decoration-info="estado == 'contactado'"
+                       decoration-success="estado == 'recompra_realizada'"
+                       decoration-muted="estado == 'descartado'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_reventa_seguimiento_view_form" model="ir.ui.view">
+        <field name="name">suplein.reventa.seguimiento.form</field>
+        <field name="model">suplein.reventa.seguimiento</field>
+        <field name="arch" type="xml">
+            <form string="Seguimiento de reventa">
+                <header>
+                    <button name="action_marcar_contactado" type="object" string="Marcar contactado"
+                            class="btn-primary" invisible="estado not in ('pendiente', 'por_vencer')"/>
+                    <button name="action_marcar_recompra" type="object" string="Recompra realizada"
+                            invisible="estado in ('recompra_realizada', 'descartado')"/>
+                    <button name="action_descartar" type="object" string="Descartar"
+                            invisible="estado in ('recompra_realizada', 'descartado')"/>
+                    <button name="action_reabrir" type="object" string="Reabrir"
+                            invisible="estado in ('pendiente', 'por_vencer')"/>
+                    <field name="estado" widget="statusbar"
+                           statusbar_visible="pendiente,por_vencer,contactado,recompra_realizada"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="partner_id" placeholder="Cliente"/></h1>
+                    </div>
+                    <group>
+                        <group string="Compra">
+                            <field name="product_id"/>
+                            <field name="fecha_compra"/>
+                            <field name="unidades_compradas"/>
+                            <field name="sale_order_id" invisible="not sale_order_id"/>
+                            <field name="user_id" widget="many2one_avatar_user"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                        <group string="Consumo estimado">
+                            <field name="servicios_por_unidad"/>
+                            <field name="tomas_diarias"/>
+                            <field name="dias_anticipacion"/>
+                            <field name="dias_consumo_estimados"/>
+                            <field name="fecha_fin_estimada"/>
+                            <field name="fecha_contacto_sugerida"/>
+                            <field name="dias_restantes"
+                                   decoration-danger="dias_restantes &lt; 0"
+                                   decoration-warning="dias_restantes &gt;= 0 and dias_restantes &lt;= dias_anticipacion"/>
+                        </group>
+                    </group>
+                    <field name="notas" placeholder="Notas del contacto con el cliente..."/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_reventa_seguimiento_view_search" model="ir.ui.view">
+        <field name="name">suplein.reventa.seguimiento.search</field>
+        <field name="model">suplein.reventa.seguimiento</field>
+        <field name="arch" type="xml">
+            <search string="Seguimientos de reventa">
+                <field name="partner_id"/>
+                <field name="product_id"/>
+                <field name="sale_order_id"/>
+                <filter name="abiertos" string="Abiertos" domain="[('estado', 'in', ('pendiente', 'por_vencer'))]"/>
+                <filter name="por_vencer" string="Por vencer" domain="[('estado', '=', 'por_vencer')]"/>
+                <filter name="contactar_hoy" string="Contactar hasta hoy"
+                        domain="[('estado', 'in', ('pendiente', 'por_vencer')), ('fecha_contacto_sugerida', '&lt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter name="mios" string="Mis seguimientos" domain="[('user_id', '=', uid)]"/>
+                <separator/>
+                <filter name="group_estado" string="Estado" context="{'group_by': 'estado'}"/>
+                <filter name="group_producto" string="Producto" context="{'group_by': 'product_id'}"/>
+                <filter name="group_mes" string="Mes de contacto" context="{'group_by': 'fecha_contacto_sugerida:month'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_reventa_seguimiento_action" model="ir.actions.act_window">
+        <field name="name">Seguimiento de reventa</field>
+        <field name="res_model">suplein.reventa.seguimiento</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="suplein_reventa_seguimiento_view_search"/>
+        <field name="context">{'search_default_abiertos': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Sin seguimientos todavía.</p>
+            <p>Pulsa "Sincronizar desde ventas" para generarlos a partir de las órdenes confirmadas.</p>
+        </field>
+    </record>
+
+    <menuitem id="suplein_reventa_menu_root" name="Reventa" parent="sale.sale_menu_root"
+              groups="sales_team.group_sale_salesman" sequence="25"/>
+    <menuitem id="suplein_reventa_menu_seguimiento" name="Seguimientos de recompra"
+              parent="suplein_reventa_menu_root" action="suplein_reventa_seguimiento_action" sequence="10"/>
+</odoo>

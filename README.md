@@ -149,4 +149,17 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_metricas --t
 docker compose restart odoo
 ```
 
+### `suplein_reventa` — SUPLEIN Seguimiento de Reventa
+
+Estima cuándo se le acaba el suplemento a cada cliente y prioriza a quién contactar para la recompra (menú **Ventas → Reventa → Seguimientos de recompra**).
+
+- **Producto** (pestaña Ventas): `suplein_servings_per_unit` (30 por defecto), `suplein_daily_servings` (1.0) y `suplein_reorder_lead_days` (7). La acción opcional *Sugerir servicios por unidad (SKU/nombre)* (Productos → Acción) toma el valor del sufijo del SKU (`-60S`) o del nombre.
+- **Seguimiento** (`suplein.reventa.seguimiento`): días de consumo = `max(1, round(unidades × servicios / max(0.1, tomas_día)))`, fin estimado, fecha sugerida de contacto (fin − anticipación), días restantes y estado (pendiente / por vencer / contactado / recompra realizada / descartado), con colores, chatter y actividades.
+- **Sincronizar desde ventas** (botón y cron diario): crea un seguimiento por línea confirmada de producto almacenable (único por línea, idempotente), marca recompras cuando el cliente vuelve a comprar el mismo producto y pasa a *por vencer* cuando `días restantes ≤ anticipación`. Solo lee ventas; no modifica órdenes, clientes, productos ni stock.
+
+```powershell
+docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_reventa --test-enable --test-tags /suplein_reventa --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'
+docker compose restart odoo
+```
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
