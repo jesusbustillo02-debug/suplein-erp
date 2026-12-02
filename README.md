@@ -111,4 +111,17 @@ docker compose exec -T odoo rm -rf /tmp/suplein_mig
 - `sync_customers_address_odoo.py`: empareja por email → últimos 10 dígitos del teléfono → nombre; actualiza calle/ciudad/departamento/país y completa email/teléfono vacíos. Filas repetidas del mismo contacto: gana la primera.
 - `import_historical_sales_odoo.py`: una línea por orden con el servicio `HIST-VENTA-ODOO` (sin impuestos, sin stock), clave idempotente = referencia original (`name` / `client_order_ref`), respeta el estado original (confirmada / cancelada / borrador), conserva `date_order`, deja una nota interna y adelanta la secuencia `sale.order`. Aborta si `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` cambian.
 
+Enriquecer las ventas históricas con productos, cantidades, costos y márgenes (export "Reporte del análisis de ventas (sale.report)" de Odoo Online; sin tocar inventario):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_sale_report
+docker cp "backups/import/Reporte del análisis de ventas (sale.report).xlsx" suplein-erp-odoo:/tmp/suplein_sale_report/report.xlsx
+docker cp scripts/enrich_historical_sales_odoo.py suplein-erp-odoo:/tmp/suplein_sale_report/enrich.py
+# DRY_RUN=1 simula (rollback); repetir con DRY_RUN=0 para persistir (re-ejecutable).
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_sale_report/enrich.py'
+docker compose exec -T odoo rm -rf /tmp/suplein_sale_report
+```
+
+Reemplaza la línea genérica `HIST-VENTA-ODOO` por las líneas reales (SKU → alias heredados → nombre → producto histórico no almacenable `HIST-...`), con la orden momentáneamente en borrador y `skip_procurement` (nunca `action_confirm`), conserva estado y `date_order`, y deja una nota interna con unidades, subtotal, costo, ganancia y margen. Compara `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` antes y después y aborta si cambian.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
