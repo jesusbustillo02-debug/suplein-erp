@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_suplein_metrica_resumen_sale_manager,suplein.metrica.resumen sale manager,model_suplein_metrica_resumen,sales_team.group_sale_manager,1,1,1,0
+access_suplein_metrica_resumen_stock_manager,suplein.metrica.resumen stock manager,model_suplein_metrica_resumen,stock.group_stock_manager,1,1,1,0
+access_suplein_metrica_resumen_system,suplein.metrica.resumen admin,model_suplein_metrica_resumen,base.group_system,1,1,1,1

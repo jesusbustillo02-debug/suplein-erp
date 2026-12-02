@@ -139,6 +139,8 @@ Empareja solo por SKU (nunca crea productos), actualiza `standard_price` si el c
 
 ## Módulos propios (`custom_addons/`)
 
+> `.gitignore` excluye `*.csv` (exportaciones con datos), con una única excepción: `custom_addons/*/security/ir.model.access.csv`, que cada `__manifest__.py` necesita para instalarse desde un clon limpio. No agregues otros CSV dentro de los módulos.
+
 ### `suplein_metricas` — SUPLEIN Métricas y Tablero Comercial
 
 Tablero de KPIs (COP) en el menú **Métricas SUPLEIN** (y en Ventas → Reportes): ingresos confirmados, órdenes confirmadas/borrador/canceladas, ticket promedio, unidades vendidas, clientes (con teléfono `+57` y con dirección/ciudad), unidades en stock, variantes con stock y valoración (`cantidad × standard_price`) de la ubicación elegida (por defecto `BQ/Existencias`). El botón **Actualizar métricas** solo lee datos con el ORM y escribe únicamente en el registro del tablero. Acceso: gerentes de Ventas e Inventario y administradores.

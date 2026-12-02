@@ -17,6 +17,8 @@ backups/*
 *.dump
 *.bak
 *.csv
+# Excepción: permisos de módulos propios (requeridos por __manifest__.py, sin datos).
+!custom_addons/*/security/ir.model.access.csv
 *.xlsx
 *.xls
 
