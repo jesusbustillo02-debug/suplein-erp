@@ -94,4 +94,21 @@ docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no
 
 Cantidad > 0 exige lote y vencimiento; el stock se aplica con `stock.quant` + `action_apply_inventory()` como conteo absoluto (re-ejecutable). Todo el contenido de `backups/` está fuera de Git.
 
+Sincronizar contactos con dirección y migrar el historial de ventas (sin tocar inventario):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_mig
+docker cp "backups/import/Contacto (res.partner).xlsx" suplein-erp-odoo:/tmp/suplein_mig/contactos.xlsx
+docker cp "backups/import/Orden de venta (sale.order).xlsx" suplein-erp-odoo:/tmp/suplein_mig/ventas.xlsx
+docker cp scripts/sync_customers_address_odoo.py suplein-erp-odoo:/tmp/suplein_mig/sync.py
+docker cp scripts/import_historical_sales_odoo.py suplein-erp-odoo:/tmp/suplein_mig/sales.py
+# DRY_RUN=1 simula (rollback); repetir con DRY_RUN=0 para persistir. Primero contactos, luego ventas.
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_mig/sync.py'
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_mig/sales.py'
+docker compose exec -T odoo rm -rf /tmp/suplein_mig
+```
+
+- `sync_customers_address_odoo.py`: empareja por email → últimos 10 dígitos del teléfono → nombre; actualiza calle/ciudad/departamento/país y completa email/teléfono vacíos. Filas repetidas del mismo contacto: gana la primera.
+- `import_historical_sales_odoo.py`: una línea por orden con el servicio `HIST-VENTA-ODOO` (sin impuestos, sin stock), clave idempotente = referencia original (`name` / `client_order_ref`), respeta el estado original (confirmada / cancelada / borrador), conserva `date_order`, deja una nota interna y adelanta la secuencia `sale.order`. Aborta si `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` cambian.
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
