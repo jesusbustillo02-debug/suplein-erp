@@ -48,6 +48,8 @@ class ProductTemplate(models.Model):
         """
         updated = 0
         for tmpl in self:
+            if not (tmpl.type == "consu" and tmpl.is_storable):
+                continue          # servicios/membresías (SUPLEIN-PREMIUM-ANUAL...) quedan en 0
             variants = tmpl.product_variant_ids
             if len(variants) == 1:
                 if tmpl.suplein_servings_per_unit != DEFAULT_SERVINGS:

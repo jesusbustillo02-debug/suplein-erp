@@ -375,6 +375,22 @@ class SupleinReventaSeguimiento(models.Model):
         return nuevos
 
     @api.model
+    def _actualizar_fecha_desde_ordenes(self, orders):
+        """Alinea fecha_compra con la fecha del pedido (date_order) de cada seguimiento."""
+        if not orders.ids or not self.has_access("write"):
+            return 0
+        segs = self.search([("sale_order_id", "in", orders.ids)])
+        cambiados = self.browse()
+        for seg in segs:
+            fecha = fields.Date.context_today(self, seg.sale_order_id.date_order)
+            if seg.fecha_compra != fecha:
+                seg.fecha_compra = fecha
+                cambiados |= seg
+        if cambiados:
+            self._post_registro()
+        return len(cambiados)
+
+    @api.model
     def _post_registro(self):
         recompras = self._detect_recompras()
         abiertos = self.search([("estado", "in", ESTADOS_ABIERTOS)])

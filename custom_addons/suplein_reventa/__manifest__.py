@@ -2,7 +2,7 @@
 {
     "name": "SUPLEIN Seguimiento de Reventa",
     "summary": "Número de servicios (1 servicio = 1 día), registro automático al confirmar ventas y alertas de recompra a 15/7/0 días",
-    "version": "18.0.1.3.0",
+    "version": "18.0.1.3.1",
     "category": "Sales/Sales",
     "author": "SUPLEIN",
     "license": "LGPL-3",

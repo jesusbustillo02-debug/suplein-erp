@@ -79,13 +79,25 @@ class TestSupleinReventa(TransactionCase):
     def test_auto_register_carryover(self):
         anterior = self._order([(self.product, 1)], dias_atras=10)   # 60 días, quedan 50
         seg_anterior = self.Seg.search([("sale_order_id", "=", anterior.id)])
-        seg_anterior.fecha_compra = self.today - timedelta(days=10)
+        self.assertEqual(seg_anterior.fecha_compra, self.today - timedelta(days=10))
         nueva = self._order([(self.product, 1)])
         seg = self.Seg.search([("sale_order_id", "=", nueva.id)])
         self.assertEqual(seg.seguimiento_anterior_id, seg_anterior)
         self.assertEqual(seg.servicios_arrastrados, 50)
         self.assertEqual(seg.dias_consumo_estimados, 110)
         self.assertEqual(seg_anterior.estado, "recompra_realizada")
+
+    def test_order_date_drives_dates_and_alerts(self):
+        order = self._order([(self.product, 1)])
+        seg = self.Seg.search([("sale_order_id", "=", order.id)])
+        self.assertEqual(seg.fecha_compra, fields.Date.context_today(seg, order.date_order))
+        # Pedido con fecha de hace 50 días: 60 servicios → quedan 10 → aviso de 15 días.
+        order.date_order = datetime.combine(self.today - timedelta(days=50), time(17, 0))
+        self.assertEqual(seg.fecha_compra, self.today - timedelta(days=50))
+        self.assertEqual(seg.fecha_fin_estimada, self.today + timedelta(days=10))
+        self.assertEqual(seg.fecha_aviso_7d, self.today + timedelta(days=3))
+        self.assertEqual((seg.dias_restantes, seg.alerta_reventa, seg.estado), (10, "aviso_15d", "por_vencer"))
+        self.assertEqual(order.state, "sale")
 
     def test_confirm_imports_unregistered_active_predecessor(self):
         # Compra vigente que no está en el panel (p. ej. tras reiniciarlo): al confirmar una
@@ -248,3 +260,14 @@ class TestSupleinReventa(TransactionCase):
                                                     "type": "consu", "is_storable": True})
         tmpl.action_suplein_suggest_servings()
         self.assertEqual(tmpl.suplein_servings_per_unit, 45)
+
+    def test_suggest_servings_patterns(self):
+        guess = self.env["product.template"]._suplein_guess_servings
+        P = self.env["product.product"]
+        self.assertEqual(guess(P.new({"name": "X", "default_code": "CRE-IMN-50S"})), 50)
+        self.assertEqual(guess(P.new({"name": "Sachet", "default_code": "PRO-HEA-BAR-1S"})), 1)
+        self.assertEqual(guess(P.new({"name": "Glutamina 60 servicios", "default_code": "AMI-GLU"})), 60)
+        self.assertEqual(guess(P.new({"name": "Whey 5 lb", "default_code": "PRO-WHE-5LB"})), 0)
+        premium = self.service.product_tmpl_id
+        premium.action_suplein_suggest_servings()
+        self.assertEqual(premium.suplein_servings_per_unit, 0)    # membresías siguen en 0

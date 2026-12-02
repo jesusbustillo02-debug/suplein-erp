@@ -137,6 +137,20 @@ docker compose exec -T odoo rm -rf /tmp/suplein_variants
 
 Empareja solo por SKU (nunca crea productos), actualiza `standard_price` si el costo es > 0 y fija el stock total de cada variante en la ubicación con `stock.quant` + `action_apply_inventory()` solo si hay diferencia. Usa el lote del archivo o `MIG-BQ-<SKU>`; el vencimiento solo se asigna si el archivo trae una fecha válida (nunca se inventa; Odoo pondría "hoy" por defecto y se anula). Aborta si las ventas históricas cambian.
 
+Cargar solo costos por variante/tamaño (`standard_price`, COP entero) **sin tocar el stock** (exports "Variante del producto (product.product)" y, opcional, "Producto (product.template)"):
+
+```powershell
+docker compose exec -T odoo mkdir -p /tmp/suplein_costs
+docker cp "backups/import/Variante del producto (product.product).xlsx" suplein-erp-odoo:/tmp/suplein_costs/variants.xlsx
+docker cp "backups/import/Producto (product.template).xlsx" suplein-erp-odoo:/tmp/suplein_costs/templates.xlsx
+docker cp scripts/sync_variant_costs_odoo.py suplein-erp-odoo:/tmp/suplein_costs/sync.py
+# DRY_RUN=1 simula (rollback); DRY_RUN=0 persiste (idempotente: una segunda corrida no cambia nada).
+docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no-http --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD < /tmp/suplein_costs/sync.py'
+docker compose exec -T odoo rm -rf /tmp/suplein_costs
+```
+
+`scripts/sync_variant_costs_odoo.py` asigna un solo costo por variante, en este orden: SKU del archivo de variantes → nombre completo de la variante (con su atributo, solo si coincide con una única variante sin costo) → SKU del archivo de productos → nombre de producto solo si tiene **una** variante. Nunca reparte el costo de una plantilla entre tamaños distintos (lo avisa). Omite servicios (`SUPLEIN-PREMIUM-ANUAL`, `HIST-VENTA-ODOO`) y costos ≤ 0. Reporta los productos cuyo costo difiere por tamaño y las variantes almacenables que quedan sin costo. Toma huella de `stock.quant` (cantidad, reserva, ubicación, lote), `stock.picking`, `stock.move`, `sale.order` y `sale.order.line`, y hace rollback si algo cambia.
+
 ## Módulos propios (`custom_addons/`)
 
 > `.gitignore` excluye `*.csv` (exportaciones con datos), con una única excepción: `custom_addons/*/security/ir.model.access.csv`, que cada `__manifest__.py` necesita para instalarse desde un clon limpio. No agregues otros CSV dentro de los módulos.
@@ -155,8 +169,8 @@ docker compose restart odoo
 
 Estima cuándo se le acaba el suplemento a cada cliente y prioriza a quién contactar para la recompra (menú **Ventas → Reventa → Seguimientos de recompra**).
 
-- **Producto** (pestaña Ventas): **Número de servicios** (`suplein_servings_per_unit`, entero; **1 servicio = 1 día**). Por defecto 30 en productos físicos almacenables (`type='consu'` + `is_storable`) y 0 en servicios (`SUPLEIN-PREMIUM-ANUAL`) y no almacenables; con 0 el producto no genera seguimiento. Cada variante puede tener su propio valor (`suplein_servings_per_unit_variant`; 0 = usar el del producto). La acción opcional *Sugerir número de servicios (SKU/nombre)* (Productos → Acción) toma el sufijo del SKU (`-60S`) o el nombre.
-- **Consumo** (`suplein.reventa.seguimiento`): `días = round(unidades × número de servicios) + servicios arrastrados`; fin estimado = fecha de compra + días.
+- **Producto** (pestaña Ventas): **Número de servicios** (`suplein_servings_per_unit`, entero; **1 servicio = 1 día**). Por defecto 30 en productos físicos almacenables (`type='consu'` + `is_storable`) y 0 en servicios (`SUPLEIN-PREMIUM-ANUAL`) y no almacenables; con 0 el producto no genera seguimiento. Cada variante puede tener su propio valor (`suplein_servings_per_unit_variant`; 0 = usar el del producto). La acción opcional *Sugerir número de servicios (SKU/nombre)* (Productos → Acción) lo detecta cuando es evidente: `CRE-IMN-50S` → 50, `PRO-HEA-BAR-1S` → 1, "60 servicios" → 60; solo en productos almacenables (servicios y membresías siguen en 0).
+- **Consumo** (`suplein.reventa.seguimiento`): fecha de compra = **fecha del pedido** (`date_order`, en la zona horaria del usuario); `días = round(unidades × número de servicios) + servicios arrastrados`; fin estimado = fecha de compra + días. Si se cambia la `date_order` de una venta confirmada, sus seguimientos se recalculan (fechas, avisos, alerta y estado) sin escribir en la venta.
 - **Arrastre de servicios**: cada seguimiento se enlaza con la compra anterior del mismo cliente y producto; lo que le quedaba el día de la nueva compra (`servicios disponibles − días transcurridos`, mínimo 0) se suma. Ej.: 60 servicios comprados hace 10 días + nueva compra de 60 → 50 + 60 = 110 días. El seguimiento anterior pasa a *recompra realizada*.
 - **Registro automático al confirmar una venta** (desde 18.0.1.3.0): `sale.order.action_confirm()` registra cada línea cuyo producto tenga Número de servicios > 0 (único por `sale_order_line_id`, idempotente). Si el cliente tenía una compra vigente del mismo producto que aún no estaba en el panel, también se importa para conservar el arrastre. Si quien confirma no tiene permiso de crear seguimientos, la venta se confirma igual y se puede importar luego con el botón.
 - **Sincronizar desde ventas** (botón): importa solo las compras con servicios vigentes hoy (`fin estimado ≥ hoy`) e ignora las ya agotadas (salvo las que alimentan con arrastre una compra vigente). Devuelve una notificación con los conteos.
