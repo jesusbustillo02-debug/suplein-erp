@@ -256,10 +256,23 @@ def main():
             order.message_post(body=margin_note(ref, desired), subtype_xmlid="mail.mt_note")
             stats["notes_posted"] += 1
 
-    env.flush_all()
-    after = stock_snapshot()
+    # Congelar el historial: ya se facturó en Odoo Online (sin DIAN en Odoo), así que las
+    # órdenes no deben quedar "Por facturar". qty_to_invoice = 0 deja la línea en
+    # "Nada que facturar" sin crear facturas ni asientos; además se bloquea la orden para
+    # que una edición manual no dispare entregas.
     refs = list(orders)
     enriched = SO.search([("name", "in", refs)])
+    for order in enriched.filtered(lambda o: o.state == "sale"):
+        pending = order.order_line.filtered(lambda l: l.qty_to_invoice)
+        if pending:
+            pending.write({"qty_to_invoice": 0.0})
+            stats["orders_invoice_frozen"] += 1
+        if not order.locked:
+            order.write({"locked": True})
+            stats["orders_locked"] += 1
+
+    env.flush_all()
+    after = stock_snapshot()
     names = SO.search([]).mapped("name")
     gain = totals["revenue"] - totals["cost"]
     say("filas: detalle=%d grupo=%d omitidas=%d | órdenes en reporte=%d" % (
@@ -274,6 +287,9 @@ def main():
         (gain / totals["revenue"] * 100) if totals["revenue"] else 0, stats["lines_without_cost"]))
     say("estados de las órdenes del reporte: %s | pickings asociados: %d" % (
         dict(Counter(enriched.mapped("state"))), len(enriched.mapped("picking_ids"))))
+    say("facturación congelada en %d órdenes | bloqueadas ahora=%d | estado de factura: %s | bloqueadas total=%d" % (
+        stats["orders_invoice_frozen"], stats["orders_locked"],
+        dict(Counter(enriched.mapped("invoice_status"))), len(enriched.filtered("locked"))))
     say("referencias duplicadas en sale.order: %d" % (len(names) - len(set(names))))
     say("inventario antes=%s" % before)
     say("inventario después=%s" % after)
@@ -281,6 +297,7 @@ def main():
         say("  " + w)
     assert before == after, "¡El inventario cambió! abortando"
     assert not enriched.mapped("picking_ids"), "se generaron pickings"
+    assert "to invoice" not in enriched.mapped("invoice_status"), "quedaron órdenes por facturar"
     assert len(names) == len(set(names)), "referencias duplicadas"
     if DRY_RUN:
         env.cr.rollback()

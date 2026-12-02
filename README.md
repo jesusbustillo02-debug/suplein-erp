@@ -122,6 +122,6 @@ docker compose exec -T -e DRY_RUN=1 odoo bash -c 'odoo shell -d suplein_erp --no
 docker compose exec -T odoo rm -rf /tmp/suplein_sale_report
 ```
 
-Reemplaza la línea genérica `HIST-VENTA-ODOO` por las líneas reales (SKU → alias heredados → nombre → producto histórico no almacenable `HIST-...`), con la orden momentáneamente en borrador y `skip_procurement` (nunca `action_confirm`), conserva estado y `date_order`, y deja una nota interna con unidades, subtotal, costo, ganancia y margen. Compara `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` antes y después y aborta si cambian.
+Reemplaza la línea genérica `HIST-VENTA-ODOO` por las líneas reales (SKU → alias heredados → nombre → producto histórico no almacenable `HIST-...`), con la orden momentáneamente en borrador y `skip_procurement` (nunca `action_confirm`), conserva estado y `date_order`, y deja una nota interna con unidades, subtotal, costo, ganancia y margen. Al final congela la facturación histórica (`qty_to_invoice = 0`, "Nada que facturar", sin crear facturas) y bloquea las órdenes. Compara `stock.quant`/`stock.picking`/`stock.move`/`stock.lot` antes y después y aborta si cambian.
 
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.
