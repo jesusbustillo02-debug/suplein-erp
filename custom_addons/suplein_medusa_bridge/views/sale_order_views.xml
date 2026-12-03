@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_suplein_medusa" model="ir.ui.view">
+        <field name="name">sale.order.form.suplein.medusa</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Tienda web (Medusa)" name="suplein_medusa" invisible="not medusa_order_id">
+                    <group>
+                        <group>
+                            <field name="medusa_order_id"/>
+                            <field name="medusa_display_id"/>
+                        </group>
+                        <group>
+                            <field name="medusa_coupon_code"/>
+                            <field name="medusa_payment_ref"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_sales_order_filter_suplein_medusa" model="ir.ui.view">
+        <field name="name">sale.order.search.suplein.medusa</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_sales_order_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <field name="medusa_order_id"/>
+                <field name="medusa_display_id"/>
+                <filter string="Pedidos web (Medusa)" name="filter_pedidos_web"
+                        domain="[('medusa_order_id', '!=', False)]"/>
+                <filter string="Pedidos manuales" name="filter_pedidos_manuales"
+                        domain="[('medusa_order_id', '=', False)]"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_order_tree_suplein_medusa" model="ir.ui.view">
+        <field name="name">sale.order.list.suplein.medusa</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="medusa_display_id" optional="hide" string="Pedido web"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

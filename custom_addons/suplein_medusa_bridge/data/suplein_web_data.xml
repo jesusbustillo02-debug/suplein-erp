@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Equipo de ventas de los pedidos que llegan de la tienda web (Medusa). -->
+    <record id="crm_team_web" model="crm.team">
+        <field name="name">Web</field>
+        <field name="sequence">50</field>
+    </record>
+
+    <!-- Costo de envío cobrado en Medusa: servicio sin impuestos (no infla el total), no genera
+         puntos ni se publica en la tienda. -->
+    <record id="product_suplein_envio" model="product.product">
+        <field name="name">Envío tienda web</field>
+        <field name="default_code">SUPLEIN-ENVIO</field>
+        <field name="type">service</field>
+        <field name="list_price">0</field>
+        <field name="sale_ok" eval="True"/>
+        <field name="purchase_ok" eval="False"/>
+        <field name="invoice_policy">order</field>
+        <field name="taxes_id" eval="[(5, 0, 0)]"/>
+        <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
+        <field name="suplein_publicar_web" eval="False"/>
+    </record>
+</odoo>

@@ -43,7 +43,11 @@ def normalizar_cliente(data):
     """Valida el cuerpo completo del webhook y devuelve el cliente normalizado."""
     if not isinstance(data, dict) or data.get("event_type") != EVENT_TYPE_CUSTOMER_UPSERT:
         raise ValueError("event_type inválido")
-    cliente = data.get("customer")
+    return normalizar_datos_cliente(data.get("customer"))
+
+
+def normalizar_datos_cliente(cliente):
+    """Valida el objeto `customer` (también el que viene dentro de un pedido)."""
     if not isinstance(cliente, dict):
         raise ValueError("customer debe ser un objeto")
     medusa_id = cliente.get("id")

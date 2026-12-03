@@ -5,7 +5,6 @@ access_suplein_medusa_outbox_bridge,suplein.medusa.outbox bridge,model_suplein_m
 access_suplein_medusa_outbox_admin,suplein.medusa.outbox admin (auditoría),model_suplein_medusa_outbox,base.group_system,1,0,0,0
 access_suplein_medusa_catalog_snapshot_bridge,suplein.medusa.catalog.snapshot bridge,model_suplein_medusa_catalog_snapshot,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_catalog_snapshot_admin,suplein.medusa.catalog.snapshot admin (auditoría),model_suplein_medusa_catalog_snapshot,base.group_system,1,0,0,0
-access_suplein_medusa_bridge_stock_move_read,stock.move bridge (solo lectura),stock.model_stock_move,group_medusa_bridge_integration,1,0,0,0
 access_suplein_medusa_bridge_stock_lot_read,stock.lot bridge (solo lectura),stock.model_stock_lot,group_medusa_bridge_integration,1,0,0,0
 access_suplein_medusa_bridge_res_partner,res.partner bridge (alta y enlace de clientes sin borrar),base.model_res_partner,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_customer_snapshot_bridge,suplein.medusa.customer.snapshot bridge,model_suplein_medusa_customer_snapshot,group_medusa_bridge_integration,1,1,1,0
@@ -13,3 +12,16 @@ access_suplein_medusa_customer_snapshot_admin,suplein.medusa.customer.snapshot a
 access_suplein_premium_activacion_bridge,suplein.premium.activacion bridge (alta y marca de revertida),model_suplein_premium_activacion,group_medusa_bridge_integration,1,1,1,0
 access_suplein_premium_activacion_sale_manager,suplein.premium.activacion gerente ventas (lectura),model_suplein_premium_activacion,sales_team.group_sale_manager,1,0,0,0
 access_suplein_premium_activacion_admin,suplein.premium.activacion admin (auditoría),model_suplein_premium_activacion,base.group_system,1,0,0,0
+access_suplein_medusa_bridge_sale_order,sale.order bridge (solo pedidos web por regla),sale.model_sale_order,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_sale_order_line,sale.order.line bridge (solo pedidos web por regla),sale.model_sale_order_line,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_puntos_movimiento,suplein.puntos.movimiento bridge (compras de pedidos web),suplein_puntos.model_suplein_puntos_movimiento,group_medusa_bridge_integration,1,0,1,0
+access_suplein_medusa_bridge_reventa_seguimiento,suplein.reventa.seguimiento bridge (pedidos web),suplein_reventa.model_suplein_reventa_seguimiento,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_stock_move,stock.move bridge (escritura solo de pedidos web por regla),stock.model_stock_move,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_stock_picking,stock.picking bridge (escritura solo de pedidos web por regla),stock.model_stock_picking,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_orderpoint_read,stock.warehouse.orderpoint bridge (solo lectura),stock.model_stock_warehouse_orderpoint,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_stock_rule_read,stock.rule bridge (solo lectura),stock.model_stock_rule,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_package_type_read,stock.package.type bridge (solo lectura),stock.model_stock_package_type,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_packaging_read,product.packaging bridge (solo lectura),product.model_product_packaging,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_tax_read,account.tax bridge (solo lectura),account.model_account_tax,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_tax_group_read,account.tax.group bridge (solo lectura),account.model_account_tax_group,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_sale_option_read,sale.order.option bridge (solo lectura),sale_management.model_sale_order_option,group_medusa_bridge_integration,1,0,0,0

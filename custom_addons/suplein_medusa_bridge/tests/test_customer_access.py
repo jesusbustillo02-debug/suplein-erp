@@ -43,9 +43,9 @@ class TestCustomerAccess(TransactionCase):
             self.act.with_user(self.bridge_user).write({"anios": 9})
         with self.assertRaises(AccessError):
             self.act.with_user(self.bridge_user).unlink()
-        # Nunca lee ni toca ventas ni el libro de puntos directamente.
-        with self.assertRaises(AccessError):
-            self.env["sale.order"].with_user(self.bridge_user).search([])
+        # Desde la Fase 4 solo ve pedidos web (regla de registro): las órdenes manuales le son
+        # invisibles e intocables, y no puede crear ajustes de puntos.
+        self.assertFalse(self.env["sale.order"].with_user(self.bridge_user).search([("id", "=", self.orden.id)]))
         with self.assertRaises(AccessError):
             self.orden.with_user(self.bridge_user).write({"note": "x"})
         with self.assertRaises(AccessError):

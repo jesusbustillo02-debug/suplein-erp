@@ -18,6 +18,7 @@ from odoo import api, fields, models
 
 from ..bridge_security import sanitize_error
 from ..customer_payload import normalizar_cliente
+from ..order_payload import normalizar_pedido
 
 _logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ class SupleinMedusaEvento(models.Model):
     _HANDLERS = {
         "ping": "_procesar_ping",
         "customer.upsert": "_procesar_customer_upsert",
+        "order.created": "_procesar_order_created",
     }
 
     event_id = fields.Char(string="ID de evento", required=True, readonly=True)
@@ -64,6 +66,8 @@ class SupleinMedusaEvento(models.Model):
     payload_sha256 = fields.Char(string="SHA-256 del cuerpo", readonly=True)
     partner_id = fields.Many2one("res.partner", string="Contacto", readonly=True, index=True,
                                  ondelete="set null")
+    sale_order_id = fields.Many2one("sale.order", string="Orden de venta", readonly=True, index=True,
+                                    ondelete="set null")
     resultado = fields.Char(string="Resultado", readonly=True,
                             help="Qué hizo el evento (sin datos personales).")
     error_summary = fields.Char(string="Resumen del error", readonly=True,
@@ -160,4 +164,22 @@ class SupleinMedusaEvento(models.Model):
         cliente = normalizar_cliente(data)
         partner, resultado = self.env["res.partner"]._medusa_upsert_cliente(cliente)
         self.write({"partner_id": partner.id, "resultado": resultado})
+        return True
+
+    def _procesar_order_created(self, data=None):
+        """Crea la orden de un pedido web una sola vez (idempotente también por `medusa_order_id`).
+
+        Contacto ambiguo -> RevisionManual (no se crea la orden); SKU inexistente, total distinto o
+        cualquier otro fallo -> error. En ambos casos el savepoint del evento revierte todo."""
+        pedido = normalizar_pedido(data)
+        Order = self.env["sale.order"]
+        existente = Order.search([("medusa_order_id", "=", pedido["medusa_order_id"])], limit=1)
+        if existente:
+            self.write({"sale_order_id": existente.id, "partner_id": existente.partner_id.id,
+                        "resultado": "Pedido ya registrado (%s); no se duplica" % existente.name})
+            return True
+        partner, resultado_cliente = self.env["res.partner"]._medusa_upsert_cliente(pedido["customer"])
+        order = Order._suplein_medusa_crear_pedido(pedido, partner)
+        self.write({"sale_order_id": order.id, "partner_id": partner.id,
+                    "resultado": "Orden %s creada y confirmada (cliente: %s)" % (order.name, resultado_cliente)})
         return True

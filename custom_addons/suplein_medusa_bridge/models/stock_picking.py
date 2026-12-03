@@ -32,3 +32,12 @@ class StockPicking(models.Model):
         if product_ids:
             Snapshot._sincronizar_desde_inventario(sorted(product_ids))
         return bool(product_ids)
+
+    def _action_done(self):
+        res = super()._action_done()
+        # Pedidos web completamente entregados -> "shipped" (el helper descarta los manuales).
+        pedidos = self.filtered(lambda p: p.state == "done" and p.picking_type_code == "outgoing").sale_id
+        entregados = pedidos.filtered(lambda o: o.delivery_status == "full")
+        if entregados:
+            entregados._suplein_medusa_notificar_estado("shipped")
+        return res

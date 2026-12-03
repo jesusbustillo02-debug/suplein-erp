@@ -41,6 +41,7 @@
                             <field name="attempts"/>
                             <field name="payload_sha256"/>
                             <field name="partner_id"/>
+                            <field name="sale_order_id"/>
                             <field name="resultado"/>
                         </group>
                         <group>

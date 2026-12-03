@@ -86,6 +86,9 @@ class SupleinMedusaOutbox(models.Model):
             raise ValueError("dedupe_key inválida")
         if not isinstance(payload, dict):
             raise ValueError("el payload debe ser un objeto JSON")
+        if event_type.startswith("order.") and not payload.get("medusa_order_id"):
+            # Regla de oro: un evento de pedido sin id de Medusa sería un pedido manual de Odoo.
+            raise ValueError("los eventos de pedido requieren medusa_order_id")
         payload_json = _dumps(payload)
         if len(payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:
             raise ValueError("payload demasiado grande")

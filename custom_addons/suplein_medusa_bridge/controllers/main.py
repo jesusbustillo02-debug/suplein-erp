@@ -20,6 +20,7 @@ from odoo.http import request
 
 from ..bridge_security import ENV_WEBHOOK_SECRET, BridgeAuthError, get_secret, verify_request
 from ..customer_payload import EVENT_TYPE_CUSTOMER_UPSERT, normalizar_cliente
+from ..order_payload import EVENT_TYPE_ORDER_CREATED, normalizar_pedido
 
 _logger = logging.getLogger(__name__)
 
@@ -100,3 +101,8 @@ class SupleinMedusaBridgeController(http.Controller):
                 csrf=False, save_session=False)
     def customers_upsert(self, **kwargs):
         return self._atender(EVENT_TYPE_CUSTOMER_UPSERT, normalizar_cliente)
+
+    @http.route("/suplein/medusa/v1/orders/create", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False)
+    def orders_create(self, **kwargs):
+        return self._atender(EVENT_TYPE_ORDER_CREATED, normalizar_pedido)

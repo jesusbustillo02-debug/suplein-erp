@@ -8,6 +8,38 @@
 únicamente los eventos recibidos y la cola de salida del puente (nunca borrar). No asignar a personas.</field>
     </record>
 
+    <!-- Regla de oro: el usuario técnico solo ve y escribe pedidos que nacieron en Medusa. Los
+         pedidos manuales de Odoo son invisibles para el puente. -->
+    <record id="rule_sale_order_bridge_solo_web" model="ir.rule">
+        <field name="name">Puente Medusa: solo pedidos web</field>
+        <field name="model_id" ref="sale.model_sale_order"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('medusa_order_id', '!=', False)]</field>
+    </record>
+    <record id="rule_sale_order_line_bridge_solo_web" model="ir.rule">
+        <field name="name">Puente Medusa: solo líneas de pedidos web</field>
+        <field name="model_id" ref="sale.model_sale_order_line"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('order_id.medusa_order_id', '!=', False)]</field>
+    </record>
+
+    <!-- Entregas y movimientos: el puente puede leerlos (cálculo de disponible), pero solo crea o
+         modifica los de pedidos web. -->
+    <record id="rule_stock_picking_bridge_escritura_web" model="ir.rule">
+        <field name="name">Puente Medusa: escribe solo entregas de pedidos web</field>
+        <field name="model_id" ref="stock.model_stock_picking"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('sale_id.medusa_order_id', '!=', False)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+    <record id="rule_stock_move_bridge_escritura_web" model="ir.rule">
+        <field name="name">Puente Medusa: escribe solo movimientos de pedidos web</field>
+        <field name="model_id" ref="stock.model_stock_move"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('sale_line_id.order_id.medusa_order_id', '!=', False)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+
     <data noupdate="1">
         <!-- Usuario técnico no interactivo: sin contraseña ni correo (no puede iniciar sesión ni recibir
              invitaciones). El endpoint y el cron operan con with_user(este usuario), nunca con sudo. -->
