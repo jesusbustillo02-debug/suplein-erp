@@ -4,3 +4,5 @@ from . import test_ping_endpoint
 from . import test_evento
 from . import test_outbox
 from . import test_access
+from . import test_catalog
+from . import test_catalog_access

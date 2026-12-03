@@ -3,3 +3,7 @@ access_suplein_medusa_evento_bridge,suplein.medusa.evento bridge,model_suplein_m
 access_suplein_medusa_evento_admin,suplein.medusa.evento admin (auditoría),model_suplein_medusa_evento,base.group_system,1,0,0,0
 access_suplein_medusa_outbox_bridge,suplein.medusa.outbox bridge,model_suplein_medusa_outbox,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_outbox_admin,suplein.medusa.outbox admin (auditoría),model_suplein_medusa_outbox,base.group_system,1,0,0,0
+access_suplein_medusa_catalog_snapshot_bridge,suplein.medusa.catalog.snapshot bridge,model_suplein_medusa_catalog_snapshot,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_catalog_snapshot_admin,suplein.medusa.catalog.snapshot admin (auditoría),model_suplein_medusa_catalog_snapshot,base.group_system,1,0,0,0
+access_suplein_medusa_bridge_stock_move_read,stock.move bridge (solo lectura),stock.model_stock_move,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_stock_lot_read,stock.lot bridge (solo lectura),stock.model_stock_lot,group_medusa_bridge_integration,1,0,0,0

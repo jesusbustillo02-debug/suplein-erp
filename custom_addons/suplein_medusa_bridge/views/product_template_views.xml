@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="product_template_form_view_suplein_publicar_web" model="ir.ui.view">
+        <field name="name">product.template.form.suplein.publicar.web</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='options']" position="inside">
+                <span class="d-inline-flex" invisible="type == 'service' or not is_storable">
+                    <field name="suplein_publicar_web"/>
+                    <label for="suplein_publicar_web"/>
+                </span>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_tree_view_suplein_publicar_web" model="ir.ui.view">
+        <field name="name">product.template.list.suplein.publicar.web</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='default_code']" position="after">
+                <field name="suplein_publicar_web" optional="hide" string="Web"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_search_view_suplein_publicar_web" model="ir.ui.view">
+        <field name="name">product.template.search.suplein.publicar.web</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_search_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='filter_to_sell']" position="before">
+                <filter string="Publicado en web" name="filter_suplein_publicar_web"
+                        domain="[('suplein_publicar_web', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

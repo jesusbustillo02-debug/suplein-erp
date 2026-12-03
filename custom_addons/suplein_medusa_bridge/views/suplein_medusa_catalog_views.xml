@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ===================== Foto del catálogo publicado (solo lectura) ===================== -->
+    <record id="suplein_medusa_catalog_snapshot_view_list" model="ir.ui.view">
+        <field name="name">suplein.medusa.catalog.snapshot.list</field>
+        <field name="model">suplein.medusa.catalog.snapshot</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" decoration-muted="not publicado">
+                <field name="sku"/>
+                <field name="product_id"/>
+                <field name="publicado" widget="boolean"/>
+                <field name="stock_publicado" sum="Total"/>
+                <field name="precio_publicado"/>
+                <field name="revision" optional="show"/>
+                <field name="last_change_at"/>
+                <field name="last_outbox_id" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_catalog_snapshot_view_form" model="ir.ui.view">
+        <field name="name">suplein.medusa.catalog.snapshot.form</field>
+        <field name="model">suplein.medusa.catalog.snapshot</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="sku"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="product_id"/>
+                            <field name="publicado"/>
+                            <field name="stock_publicado"/>
+                            <field name="precio_publicado"/>
+                        </group>
+                        <group>
+                            <field name="revision"/>
+                            <field name="last_change_at"/>
+                            <field name="last_outbox_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_catalog_snapshot_view_search" model="ir.ui.view">
+        <field name="name">suplein.medusa.catalog.snapshot.search</field>
+        <field name="model">suplein.medusa.catalog.snapshot</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="sku"/>
+                <field name="product_id"/>
+                <filter name="filter_publicado" string="Publicados" domain="[('publicado', '=', True)]"/>
+                <filter name="filter_retirado" string="Retirados" domain="[('publicado', '=', False)]"/>
+                <filter name="filter_agotado" string="Agotados en web"
+                        domain="[('publicado', '=', True), ('stock_publicado', '=', 0)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_catalog_snapshot_action" model="ir.actions.act_window">
+        <field name="name">Catálogo publicado (foto)</field>
+        <field name="res_model">suplein.medusa.catalog.snapshot</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no se ha encolado el catálogo hacia Medusa.</p>
+            <p>El cron compara cada 10 minutos el stock de BQ/Existencias y el precio base con esta foto
+               y encola solo los SKUs que cambiaron.</p>
+        </field>
+    </record>
+
+    <!-- Botón manual: solo administradores. El trabajo lo hace el usuario técnico del puente. -->
+    <record id="action_suplein_medusa_sincronizar_catalogo" model="ir.actions.server">
+        <field name="name">Sincronizar catálogo/stock a outbox</field>
+        <field name="model_id" ref="model_suplein_medusa_catalog_snapshot"/>
+        <field name="state">code</field>
+        <field name="code">action = model._accion_sincronizar_manual()</field>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+    </record>
+
+    <menuitem id="menu_suplein_medusa_catalog_snapshot" name="Catálogo publicado"
+              parent="menu_suplein_medusa_root" action="suplein_medusa_catalog_snapshot_action"
+              sequence="30" groups="base.group_system"/>
+    <menuitem id="menu_suplein_medusa_sincronizar_catalogo" name="Sincronizar catálogo/stock a outbox"
+              parent="menu_suplein_medusa_root" action="action_suplein_medusa_sincronizar_catalogo"
+              sequence="40" groups="base.group_system"/>
+</odoo>
