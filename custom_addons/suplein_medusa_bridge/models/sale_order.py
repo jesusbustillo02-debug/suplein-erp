@@ -12,10 +12,12 @@ import json
 import logging
 
 from odoo import Command, _, api, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import float_compare
 from odoo.tools.sql import index_exists
 
 from ..order_payload import TOLERANCIA_COP
+from .suplein_medusa_evento import RevisionManual
 from .suplein_premium_activacion import SKU_PREMIUM
 
 _logger = logging.getLogger(__name__)
@@ -253,6 +255,98 @@ class SaleOrder(models.Model):
         return res
 
     @api.model
+    def _suplein_medusa_productos(self, items):
+        """{sku: producto vendible} de los SKUs pedidos (los inexistentes o no vendibles no aparecen)."""
+        skus = sorted({item["sku"] for item in items})
+        return {p.default_code: p for p in self.env["product.product"].search(
+            [("default_code", "in", skus), ("sale_ok", "=", True)])}
+
+    @api.model
+    def _suplein_medusa_vals_lineas(self, items, productos):
+        """Comandos de línea con el precio final cobrado y sin IVA encima (compartido por el pedido
+        real y el virtual de la cotización, para que ambos den exactamente el mismo tope)."""
+        company = self.env.company
+        cache = {}
+        lineas = []
+        for item in items:
+            product = productos.get(item["sku"])
+            if not product:
+                continue
+            taxes = product.taxes_id.filtered(lambda t: t.company_id == company)
+            lineas.append(Command.create({
+                "product_id": product.id,
+                "product_uom_qty": item["quantity"],
+                "price_unit": item["unit_price"],
+                "discount": 0.0,
+                "tax_id": [Command.set(self._suplein_impuestos_precio_final(taxes, cache).ids)],
+            }))
+        return lineas
+
+    @api.model
+    def _suplein_medusa_pedido_virtual(self, partner, items):
+        """Pedido en memoria (`new()`, no se guarda) para cotizar puntos con las reglas de
+        suplein_puntos. Los SKUs desconocidos o no vendibles no suman tope (criterio conservador)."""
+        return self.new({
+            "partner_id": partner.id,
+            "company_id": self.env.company.id,
+            "order_line": self._suplein_medusa_vals_lineas(items, self._suplein_medusa_productos(items)),
+        })
+
+    # ------------------------------------------------------------------
+    # Canje de puntos (Fase 6)
+    # ------------------------------------------------------------------
+    def _suplein_puntos_resumen_canje(self):
+        """Las reservas activas de carritos web (salvo la del carrito de este canje, contexto
+        `suplein_cart_id`) no están disponibles: aplica a canjes web y a los hechos en Odoo."""
+        info = super()._suplein_puntos_resumen_canje()
+        partner = self.partner_id.commercial_partner_id
+        Reserva = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("suplein.medusa.points.reservation")
+        if not partner or Reserva is None:
+            return info
+        reservado = Reserva._puntos_reservados(partner.id, self.env.context.get("suplein_cart_id"))
+        if reservado:
+            saldo = max(0, info["saldo"] - reservado)
+            info.update(saldo=saldo, reservado=reservado,
+                        max_puntos=self._suplein_puntos_normalizar(min(saldo, info["max_por_tope"])))
+        return info
+
+    def _suplein_medusa_canjear_estricto(self, pedido):
+        """Canje web sin recortes silenciosos: o se aplica exactamente lo cobrado en Medusa, o el
+        evento queda en revisión (RevisionManual) y no se crea nada."""
+        self.ensure_one()
+        puntos, descuento, cart_id = pedido["points_redeemed"], pedido["points_discount_cop"], pedido["cart_id"]
+        Mov = self.env["suplein.puntos.movimiento"]
+        partner = self.partner_id.commercial_partner_id
+        self.env["suplein.medusa.points.lock"]._bloquear(partner.id)
+        if (self._suplein_puntos_normalizar(puntos) != puntos
+                or Mov._puntos_a_cop(puntos, self.company_id) != descuento):
+            raise RevisionManual("Canje web: %s puntos no equivalen a %s COP con la tasa vigente; "
+                                 "no se recorta." % (puntos, int(descuento)))
+        Reserva = self.env["suplein.medusa.points.reservation"]
+        reserva = Reserva.browse()
+        if cart_id:
+            reservas = Reserva.search([("cart_id", "=", cart_id), ("state", "in", ("activa", "consumida"))])
+            if reservas.filtered(lambda r: r.state == "consumida"):
+                raise RevisionManual("Canje web: la reserva del carrito ya se usó en otra orden; no se aplica.")
+            reserva = reservas.filtered(lambda r: r.state == "activa")[:1]
+            if reserva and (reserva.partner_id != partner or reserva.points_reserved != puntos):
+                raise RevisionManual("Canje web: la reserva del carrito no coincide con el canje cobrado; no se aplica.")
+        info = self.with_context(suplein_cart_id=cart_id or False)._suplein_puntos_resumen_canje()
+        if puntos > info["max_puntos"]:
+            motivo = "el saldo disponible" if puntos > info["saldo"] else "el tope por margen del pedido"
+            raise RevisionManual("Canje web de %s puntos excede %s (máximo %s); no se recorta."
+                                 % (puntos, motivo, info["max_puntos"]))
+        try:
+            mov, recortado = self.with_context(suplein_cart_id=cart_id or False)._suplein_puntos_canjear(puntos)
+        except UserError as exc:
+            raise RevisionManual("Canje web rechazado por las reglas de puntos; no se aplica.") from exc
+        if recortado or -mov.puntos != puntos or mov.monto_cop != descuento:
+            raise RevisionManual("Canje web: las reglas de puntos recortarían el canje; no se aplica.")
+        if reserva:
+            reserva.write({"state": "consumida", "order_id": self.id})
+        return mov
+
+    @api.model
     def _suplein_medusa_crear_pedido(self, pedido, partner):
         """Crea y confirma la orden de un pedido web ya validado. Todo o nada: cualquier problema
         lanza ErrorPedido y la transacción del evento se revierte (no quedan pedidos parciales)."""
@@ -264,25 +358,12 @@ class SaleOrder(models.Model):
         if not warehouse or not team or not envio:
             raise ErrorPedido("Falta la bodega BQ, el equipo Web o el producto SUPLEIN-ENVIO.")
 
-        skus = sorted({item["sku"] for item in pedido["items"]})
-        productos = {p.default_code: p for p in self.env["product.product"].search(
-            [("default_code", "in", skus), ("sale_ok", "=", True)])}
-        faltantes = [sku for sku in skus if sku not in productos]
+        productos = self._suplein_medusa_productos(pedido["items"])
+        faltantes = sorted({item["sku"] for item in pedido["items"]} - set(productos))
         if faltantes:
             raise ErrorPedido("SKU inexistente o no vendible: %s" % ", ".join(faltantes[:10]))
 
-        cache = {}
-        lineas = []
-        for item in pedido["items"]:
-            product = productos[item["sku"]]
-            taxes = product.taxes_id.filtered(lambda t: t.company_id == company)
-            lineas.append(Command.create({
-                "product_id": product.id,
-                "product_uom_qty": item["quantity"],
-                "price_unit": item["unit_price"],
-                "discount": 0.0,
-                "tax_id": [Command.set(self._suplein_impuestos_precio_final(taxes, cache).ids)],
-            }))
+        lineas = self._suplein_medusa_vals_lineas(pedido["items"], productos)
         if pedido["shipping_total"] > 0:
             lineas.append(Command.create({
                 "product_id": envio.id, "product_uom_qty": 1, "price_unit": pedido["shipping_total"],
@@ -303,6 +384,8 @@ class SaleOrder(models.Model):
             "origin": "Medusa",
             "order_line": lineas,
         })
+        if pedido.get("points_redeemed"):
+            order._suplein_medusa_canjear_estricto(pedido)
         if float_compare(abs(order.amount_total - pedido["total"]), TOLERANCIA_COP,
                          precision_rounding=order.currency_id.rounding) > 0:
             raise ErrorPedido(_("El total de la orden (%(odoo)s) no coincide con lo cobrado en Medusa "

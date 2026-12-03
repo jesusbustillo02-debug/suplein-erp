@@ -15,12 +15,15 @@ import hashlib
 import json
 import logging
 
+from psycopg2 import OperationalError
+
 from odoo import http
 from odoo.http import request
 
 from ..bridge_security import ENV_WEBHOOK_SECRET, BridgeAuthError, get_secret, verify_request
 from ..customer_payload import EVENT_TYPE_CUSTOMER_UPSERT, normalizar_cliente
 from ..order_payload import EVENT_TYPE_ORDER_CREATED, normalizar_pedido
+from ..points_payload import normalizar_cotizacion, normalizar_liberacion, normalizar_reserva
 
 _logger = logging.getLogger(__name__)
 
@@ -106,3 +109,47 @@ class SupleinMedusaBridgeController(http.Controller):
                 csrf=False, save_session=False)
     def orders_create(self, **kwargs):
         return self._atender(EVENT_TYPE_ORDER_CREATED, normalizar_pedido)
+
+    # ------------------------------------------------------------------
+    # Puntos en el checkout (Fase 6): consultas firmadas sin bandeja de entrada.
+    # ------------------------------------------------------------------
+    def _atender_puntos(self, validar, metodo):
+        """Firma HMAC + validación + ejecución como usuario técnico. Sin evento: la cotización es de
+        solo lectura y reservar/liberar son idempotentes por `cart_id`."""
+        raw, error = self._leer_y_autenticar()
+        if error:
+            return error
+        try:
+            datos = validar(json.loads(raw.decode("utf-8")))
+        except (UnicodeDecodeError, ValueError):
+            return _json(400, {"ok": False, "error": "invalid_payload"})
+        bridge_user = request.env.ref(BRIDGE_USER_XMLID, raise_if_not_found=False)
+        if not bridge_user:
+            _logger.error("Puente Medusa: falta el usuario técnico %s.", BRIDGE_USER_XMLID)
+            return _json(503, {"ok": False, "error": "unavailable"})
+        Reserva = request.env["suplein.medusa.points.reservation"].with_user(bridge_user)
+        Reserva = Reserva.with_context(allowed_company_ids=[Reserva.env.user.company_id.id])
+        try:
+            with request.env.cr.savepoint():
+                status, cuerpo = getattr(Reserva, metodo)(datos)
+        except Exception as exc:  # noqa: BLE001 - respuesta genérica, detalle solo en el log interno
+            if isinstance(exc, OperationalError):
+                raise  # conflictos de concurrencia: Odoo reintenta la petición completa
+            _logger.error("Puente Medusa: error interno en %s (%s).", metodo, type(exc).__name__)
+            return _json(500, {"ok": False, "error": "internal_error"})
+        return _json(status, cuerpo)
+
+    @http.route("/suplein/medusa/v1/points/quote", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False)
+    def points_quote(self, **kwargs):
+        return self._atender_puntos(normalizar_cotizacion, "_api_cotizar")
+
+    @http.route("/suplein/medusa/v1/points/reserve", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False)
+    def points_reserve(self, **kwargs):
+        return self._atender_puntos(normalizar_reserva, "_api_reservar")
+
+    @http.route("/suplein/medusa/v1/points/release", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False)
+    def points_release(self, **kwargs):
+        return self._atender_puntos(normalizar_liberacion, "_api_liberar")

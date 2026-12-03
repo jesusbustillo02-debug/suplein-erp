@@ -47,4 +47,15 @@
         <field name="interval_type">minutes</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- Reservas de puntos de carritos web: las activas cuya fecha pasó quedan vencidas. -->
+    <record id="ir_cron_suplein_reservas_puntos" model="ir.cron">
+        <field name="name">SUPLEIN: vencer reservas de puntos de carritos web</field>
+        <field name="model_id" ref="model_suplein_medusa_points_reservation"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_vencer()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>

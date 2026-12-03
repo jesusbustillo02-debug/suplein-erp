@@ -11,3 +11,4 @@ from . import suplein_premium_activacion
 from . import suplein_medusa_customer_snapshot
 from . import sale_order
 from . import suplein_puntos_movimiento
+from . import suplein_medusa_points_reservation

@@ -27,6 +27,8 @@ TOLERANCIA_COP = 1.0
 MAX_ITEMS = 100
 MAX_CANTIDAD = 1000
 MAX_MONTO = 1_000_000_000
+MAX_PUNTOS = 100_000_000
+CART_ID_RE = MEDUSA_CUSTOMER_ID_RE
 
 
 def _monto(valor, campo):
@@ -64,27 +66,24 @@ def normalizar_pedido(data):
     if moneda is not None and (not isinstance(moneda, str) or moneda.lower() != "cop"):
         raise ValueError("solo se aceptan pedidos en COP")
 
-    items = pedido.get("items")
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
-        raise ValueError("order.items inválido")
-    lineas = []
-    for item in items:
-        if not isinstance(item, dict):
-            raise ValueError("item inválido")
-        sku = item.get("sku")
-        if not isinstance(sku, str) or not SKU_RE.match(sku):
-            raise ValueError("item.sku inválido")
-        cantidad = item.get("quantity")
-        if isinstance(cantidad, bool) or not isinstance(cantidad, int) or not 1 <= cantidad <= MAX_CANTIDAD:
-            raise ValueError("item.quantity inválido")
-        lineas.append({"sku": sku, "quantity": cantidad,
-                       "unit_price": _monto(item.get("unit_price"), "item.unit_price")})
-
+    lineas = normalizar_items(pedido.get("items"))
     envio = _monto(pedido.get("shipping_total", 0) or 0, "order.shipping_total")
     total = _monto(pedido.get("total"), "order.total")
-    calculado = sum(l["quantity"] * l["unit_price"] for l in lineas) + envio
+
+    # Canje de puntos (Fase 6), opcional: ambos en cero o ambos positivos.
+    puntos = pedido.get("points_redeemed", 0) or 0
+    if isinstance(puntos, bool) or not isinstance(puntos, int) or not 0 <= puntos <= MAX_PUNTOS:
+        raise ValueError("order.points_redeemed inválido")
+    descuento = _monto(pedido.get("points_discount_cop", 0) or 0, "order.points_discount_cop")
+    if bool(puntos) != bool(descuento):
+        raise ValueError("points_redeemed y points_discount_cop van juntos")
+    cart_id = pedido.get("cart_id")
+    if cart_id is not None and (not isinstance(cart_id, str) or not CART_ID_RE.match(cart_id)):
+        raise ValueError("order.cart_id inválido")
+
+    calculado = sum(l["quantity"] * l["unit_price"] for l in lineas) + envio - descuento
     if abs(calculado - total) > TOLERANCIA_COP:
-        raise ValueError("order.total no coincide con las líneas y el envío")
+        raise ValueError("order.total no coincide con las líneas, el envío y el descuento por puntos")
 
     return {
         "medusa_order_id": medusa_id,
@@ -95,4 +94,26 @@ def normalizar_pedido(data):
         "items": lineas,
         "shipping_total": envio,
         "total": total,
+        "points_redeemed": puntos,
+        "points_discount_cop": descuento,
+        "cart_id": cart_id or "",
     }
+
+
+def normalizar_items(items):
+    """Líneas del carrito o pedido: `sku`, `quantity` (o `qty`) y `unit_price` neto cobrado."""
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
+        raise ValueError("items inválido")
+    lineas = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("item inválido")
+        sku = item.get("sku")
+        if not isinstance(sku, str) or not SKU_RE.match(sku):
+            raise ValueError("item.sku inválido")
+        cantidad = item.get("quantity", item.get("qty"))
+        if isinstance(cantidad, bool) or not isinstance(cantidad, int) or not 1 <= cantidad <= MAX_CANTIDAD:
+            raise ValueError("item.quantity inválido")
+        lineas.append({"sku": sku, "quantity": cantidad,
+                       "unit_price": _monto(item.get("unit_price"), "item.unit_price")})
+    return lineas

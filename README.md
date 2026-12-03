@@ -229,9 +229,9 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_vencimientos
 docker compose restart odoo
 ```
 
-### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 5)
+### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 6)
 
-Integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). La **Fase 1** deja listos la autenticación, la bandeja de entrada y la cola de salida; la **Fase 2** agrega SKU único, publicación web y la sincronización incremental de stock y precio base; la **Fase 3** agrega el alta y enlace de clientes desde Medusa, el ciclo de vida de Suplein Premium y la publicación del estado Premium y del saldo de puntos; la **Fase 4** recibe los pedidos web y los crea y confirma en Odoo, sin que los pedidos manuales salgan jamás hacia Medusa; la **Fase 5** agrega transportadora, guía, confirmación de entrega y el estado de seguimiento web. Aún no procesa canjes de puntos desde Medusa, y nunca modifica `sale.order` / `sale.order.line` históricos, `stock.quant` ni el libro `suplein.puntos.movimiento`.
+Integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). La **Fase 1** deja listos la autenticación, la bandeja de entrada y la cola de salida; la **Fase 2** agrega SKU único, publicación web y la sincronización incremental de stock y precio base; la **Fase 3** agrega el alta y enlace de clientes desde Medusa, el ciclo de vida de Suplein Premium y la publicación del estado Premium y del saldo de puntos; la **Fase 4** recibe los pedidos web y los crea y confirma en Odoo, sin que los pedidos manuales salgan jamás hacia Medusa; la **Fase 5** agrega transportadora, guía, confirmación de entrega y el estado de seguimiento web; la **Fase 6** agrega la cotización, la reserva por carrito y el canje estricto de puntos en el checkout. Nunca modifica `sale.order` / `sale.order.line` históricos, `stock.quant` ni el libro `suplein.puntos.movimiento`.
 
 - **Usuario y grupo técnicos**: grupo `Medusa Bridge Integration` y usuario interno `medusa_bridge_integration` **sin contraseña ni correo** (no puede iniciar sesión ni recibir invitaciones; no asignarle contraseña). El endpoint y el cron trabajan con `with_user(<usuario técnico>)`, nunca con `sudo()`. El grupo solo puede leer, crear y actualizar los dos modelos del puente (nunca borrar). Los administradores (`base.group_system`) tienen **solo lectura** para auditoría; portal, público y ventas no tienen acceso.
 - **Firma HMAC-SHA256** (`bridge_security.py`, igual en ambas direcciones):
@@ -330,6 +330,65 @@ Versión `18.0.1.5.0`. No agrega columnas a `sale_order` (el estado web se calcu
   `{"medusa_order_id", "odoo_order", "status": "received|confirmed|preparing|shipped|delivered|cancelled", "carrier": "…"|null, "tracking_number": "…"|null, "delivered_at": "AAAA-MM-DDTHH:MM:SSZ"|null, "updated_at": "…Z", "revision": n}`.
   `dedupe_key = order:<medusa_order_id>:r<revisión>:<status>`; las revisiones anteriores aún no enviadas quedan *descartadas*, porque Medusa solo necesita la última foto. Disparadores: confirmar o cancelar la orden, reservar o liberar (`stock.move._action_assign`, `do_unreserve`), validar la salida, cargar o corregir transportadora o guía y **Marcar entregado**. Además, el cron *SUPLEIN: estado de seguimiento de pedidos web hacia Medusa* (cada 30 min) revisa los pedidos web abiertos por si alguna reserva ocurrió sin disparador. Nunca bloquea la operación de bodega o ventas.
 - **Aislamiento probado**: cargar guía, validar y marcar como entregado un pedido manual no encola ningún evento `order.*`. El usuario técnico tampoco puede escribir en entregas de pedidos manuales (regla de registro de la Fase 4).
+
+#### Fase 6: puntos en el checkout web (cotización, reserva por carrito y canje estricto)
+
+Versión `18.0.1.6.0`. Nunca reescribe movimientos de `suplein.puntos.movimiento`: un canje web crea **movimientos nuevos** (redención y compra) solo cuando el pedido se crea completo.
+
+- **Reglas sin duplicar**: la cotización arma un pedido **virtual** (`sale.order.new()`, nada se guarda) con las mismas líneas que tendría la orden web (precio final, sin IVA encima) y usa las funciones de `suplein_puntos`: `_suplein_puntos_topes`, `_suplein_puntos_resumen_canje` y `_suplein_puntos_normalizar`. Reglas: 100 pts = $60 COP; tope 15 % del neto en líneas con margen > 30 %; tope 10 % si el margen es ≤ 30 % o el producto no tiene costo; los servicios (membresía, envío, descuento por puntos) no cuentan; los SKUs desconocidos tampoco suman tope. Un test comprueba que el máximo de la cotización es el mismo que da `suplein_puntos` sobre una orden real.
+- **Saldo disponible** = saldo del cliente − reservas **activas y no vencidas** de otros carritos. Esto también aplica a los canjes hechos en Odoo (override de `_suplein_puntos_resumen_canje`): el mostrador no puede usar puntos que un carrito web tiene reservados.
+- **Modelo `suplein.medusa.points.reservation`** (Ajustes → Integración Medusa → *Reservas de puntos*; lectura para administradores y gerentes de Ventas): `cart_id` (único entre las activas, índice parcial `WHERE state = 'activa'`), `partner_id` (entidad comercial), `points_reserved`, `discount_cop`, `state` (*activa / consumida / liberada / vencida*), `expires_at` (20 minutos) y `order_id`. El cron *SUPLEIN: vencer reservas de puntos de carritos web* (cada 10 min) marca las vencidas; aun antes del cron, una reserva vencida deja de contar.
+- **Concurrencia**: reservar y canjear bloquean al cliente (`SELECT id FROM res_partner WHERE id = %s FOR UPDATE`) e incrementan su fila en `suplein.medusa.points.lock` (consulta parametrizada `INSERT … ON CONFLICT DO UPDATE`). Con el aislamiento REPEATABLE READ de Odoo, bloquear una fila que nadie modifica no impide que dos transacciones lean el mismo saldo; actualizar la fila de bloqueo hace que la segunda falle por serialización y Odoo la reintente con la reserva de la primera ya confirmada.
+- **Endpoints** (misma firma HMAC-SHA256 con ventana ±5 min, cuerpo máx. 64 KB, sin evento en la bandeja de entrada; `400` payload inválido, `401`, `503`). Las respuestas **nunca** incluyen costos, márgenes, porcentajes ni topes por producto:
+  - `POST /suplein/medusa/v1/points/quote` (solo lectura):
+    ```json
+    {"medusa_customer_id": "cus_01H...", "cart_id": "cart_01H...",
+     "items": [{"sku": "PRO-WHE-5LB", "qty": 1, "unit_price": 189000}]}
+    ```
+    `cart_id` es opcional; `qty` también se acepta como `quantity`; `unit_price` es el neto por unidad ya con cupón. Respuesta `200`:
+    ```json
+    {"ok": true, "points_balance": 100000, "max_redeemable_points": 55832,
+     "max_discount_cop": 33499, "cop_per_100_points": 60, "reserved_for_cart": 0}
+    ```
+    `reserved_for_cart` solo aparece si se envía `cart_id`. Un cliente desconocido recibe ceros.
+  - `POST /suplein/medusa/v1/points/reserve` (crea o actualiza la reserva del carrito; idempotente por `cart_id`):
+    ```json
+    {"medusa_customer_id": "cus_01H...", "cart_id": "cart_01H...", "points": 30000,
+     "items": [{"sku": "PRO-WHE-5LB", "qty": 1, "unit_price": 189000}]}
+    ```
+    `200 {"ok": true, "cart_id": "...", "points_reserved": 30000, "discount_cop": 18000, "expires_at": "2026-12-03T18:00:00Z", "points_balance": 70000}`. Errores:
+    - `404 {"error": "customer_not_found"}`.
+    - `409` con `error` igual a:
+      - `points_not_available` (excede el saldo disponible o el tope del carrito; incluye `points_balance`, `max_redeemable_points` y `max_discount_cop` para reintentar);
+      - `points_not_normalized` (los puntos no dan un valor exacto en COP, p. ej. 101; incluye los mismos tres valores);
+      - `cart_already_ordered` (sin valores adicionales);
+      - `cart_belongs_to_other_customer` (sin valores adicionales).
+  - `POST /suplein/medusa/v1/points/release` (idempotente):
+    `{"cart_id": "cart_01H...", "medusa_customer_id": "cus_01H..."}` (el cliente es opcional; si se envía y no coincide → `409 cart_belongs_to_other_customer`). Respuesta: `200 {"ok": true, "cart_id": "...", "released": true|false}`.
+- **`/orders/create` con canje** (campos opcionales del objeto `order`):
+  ```json
+  {"event_id": "evt_01H...", "event_type": "order.created",
+   "order": {"id": "order_01H...", "display_id": 1001, "currency_code": "cop",
+             "customer": {"id": "cus_01H...", "email": "...", "first_name": "...", "last_name": "...", "phone": "..."},
+             "items": [{"sku": "PRO-WHE-5LB", "quantity": 1, "unit_price": 90000},
+                       {"sku": "CRE-MON-300G", "quantity": 1, "unit_price": 100000}],
+             "shipping_total": 12000,
+             "points_redeemed": 30000, "points_discount_cop": 18000, "cart_id": "cart_01H...",
+             "total": 184000,
+             "coupon_code": "BIENVENIDO10", "payment_ref": "BOLD-..."}}
+  ```
+  `total` = Σ líneas + envío − `points_discount_cop` (±1 COP); `points_redeemed` y `points_discount_cop` van juntos (ambos 0 o ambos > 0). Si no se cumple → `400`.
+  **Modo estricto, sin recortes silenciosos**: bloquea al cliente y exige que:
+  1. `points_discount_cop` sea exactamente `floor(points × 60 / 100)` y que los puntos estén normalizados;
+  2. si hay reserva activa del `cart_id`, sea del mismo cliente y por los mismos puntos (una reserva ya consumida no se reutiliza);
+  3. los puntos no excedan el saldo disponible (contando la reserva del propio carrito) ni el tope por margen **del pedido**.
+  Si algo no cuadra, el evento queda en **revisión** (`409`): no se crea la orden, ni movimientos, ni se consume la reserva, y el resumen solo dice el motivo y las cifras, sin datos personales.
+  Si cuadra:
+  1. se aplica el canje con `suplein_puntos` (línea `SUPLEIN-PUNTOS-DESCUENTO` sin impuestos y movimiento de redención) y se exige que no haya recorte;
+  2. la reserva queda `consumida` y enlazada a la orden;
+  3. se comprueba que `amount_total` coincide con lo cobrado y se confirma la orden.
+  Los puntos ganados se calculan sobre el **neto pagado** sin servicios ni envío. Ejemplo: 90.000 + 100.000 − 18.000 = 172.000 → 8.500 pts. El nuevo saldo sale en `customer.state.updated`.
+- **Permisos**: el grupo técnico puede leer, crear y escribir reservas (nunca borrarlas) y solo leer `suplein.medusa.points.lock`, que se escribe únicamente por la consulta parametrizada de bloqueo. Vendedores, portal y público no acceden a ninguno de los dos.
 
 ```powershell
 docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_medusa_bridge --test-enable --test-tags /suplein_medusa_bridge --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'

@@ -4,8 +4,9 @@
     "summary": "Puente Odoo 18 ↔ Medusa v2: autenticación HMAC-SHA256 con anti-replay, bandeja de "
                "entrada idempotente, cola de salida con reintentos, SKU único y sincronización "
                "incremental de stock (BQ/Existencias) y precio base, alta de clientes y ciclo de "
-               "vida de Suplein Premium, ingesta de pedidos web y seguimiento de despachos",
-    "version": "18.0.1.5.0",
+               "vida de Suplein Premium, ingesta de pedidos web, seguimiento de despachos y canje "
+               "de puntos en el checkout",
+    "version": "18.0.1.6.0",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",
@@ -23,6 +24,7 @@
         "views/suplein_medusa_customer_views.xml",
         "views/sale_order_views.xml",
         "views/stock_picking_views.xml",
+        "views/suplein_medusa_points_views.xml",
         "data/suplein_web_data.xml",
         "data/ir_cron_data.xml",
     ],
