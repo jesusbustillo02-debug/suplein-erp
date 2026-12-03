@@ -37,6 +37,10 @@ class TestMedusaOutbox(TransactionCase):
         env_patch = patch.dict(os.environ, {bs.ENV_OUTBOX_URL: OUTBOX_URL, bs.ENV_OUTBOX_SECRET: SECRET})
         env_patch.start()
         self.addCleanup(env_patch.stop)
+        # Aísla el test de los eventos reales ya encolados (p. ej. el catálogo): se pospone su
+        # próximo intento solo dentro de la transacción del test, que se revierte al terminar.
+        self.env["suplein.medusa.outbox"].search([("state", "in", ("pendiente", "error"))]).write(
+            {"next_retry_at": fields.Datetime.now() + timedelta(days=3650)})
 
     def _encolar(self, key="stock:TEST-SKU-1:1", payload=None):
         return self.Outbox._encolar("stock.updated", key, payload or {"sku": "TEST-SKU-1", "available": 7})

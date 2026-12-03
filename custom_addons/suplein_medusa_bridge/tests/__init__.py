@@ -6,3 +6,6 @@ from . import test_outbox
 from . import test_access
 from . import test_catalog
 from . import test_catalog_access
+from . import test_customer_upsert
+from . import test_premium
+from . import test_customer_access

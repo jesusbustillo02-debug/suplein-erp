@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Pestaña «Puntos SUPLEIN» (de suplein_puntos): vigencia Premium y enlace con Medusa, solo lectura. -->
+    <record id="view_partner_form_suplein_medusa_premium" model="ir.ui.view">
+        <field name="name">res.partner.form.suplein.medusa.premium</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="suplein_puntos.view_partner_form_suplein_puntos"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='suplein_es_premium']" position="attributes">
+                <!-- Con vigencia registrada, el nivel lo gobiernan las fechas (venta + cron diario). -->
+                <attribute name="readonly">suplein_premium_desde or suplein_premium_hasta</attribute>
+            </xpath>
+            <xpath expr="//field[@name='suplein_es_premium']" position="after">
+                <field name="suplein_premium_desde" invisible="not suplein_premium_desde"/>
+                <field name="suplein_premium_hasta" invisible="not suplein_premium_hasta"/>
+                <field name="medusa_customer_id" invisible="not medusa_customer_id"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_partner_search_suplein_medusa" model="ir.ui.view">
+        <field name="name">res.partner.search.suplein.medusa</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_res_partner_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='inactive']" position="before">
+                <filter string="Enlazados con Medusa" name="filter_medusa_enlazado"
+                        domain="[('medusa_customer_id', '!=', False)]"/>
+                <filter string="Premium vigente" name="filter_premium_vigente"
+                        domain="[('suplein_es_premium', '=', True)]"/>
+                <separator/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

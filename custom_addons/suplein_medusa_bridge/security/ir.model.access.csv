@@ -7,3 +7,9 @@ access_suplein_medusa_catalog_snapshot_bridge,suplein.medusa.catalog.snapshot br
 access_suplein_medusa_catalog_snapshot_admin,suplein.medusa.catalog.snapshot admin (auditoría),model_suplein_medusa_catalog_snapshot,base.group_system,1,0,0,0
 access_suplein_medusa_bridge_stock_move_read,stock.move bridge (solo lectura),stock.model_stock_move,group_medusa_bridge_integration,1,0,0,0
 access_suplein_medusa_bridge_stock_lot_read,stock.lot bridge (solo lectura),stock.model_stock_lot,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_res_partner,res.partner bridge (alta y enlace de clientes sin borrar),base.model_res_partner,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_customer_snapshot_bridge,suplein.medusa.customer.snapshot bridge,model_suplein_medusa_customer_snapshot,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_customer_snapshot_admin,suplein.medusa.customer.snapshot admin (auditoría),model_suplein_medusa_customer_snapshot,base.group_system,1,0,0,0
+access_suplein_premium_activacion_bridge,suplein.premium.activacion bridge (solo alta),model_suplein_premium_activacion,group_medusa_bridge_integration,1,0,1,0
+access_suplein_premium_activacion_sale_manager,suplein.premium.activacion gerente ventas (lectura),model_suplein_premium_activacion,sales_team.group_sale_manager,1,0,0,0
+access_suplein_premium_activacion_admin,suplein.premium.activacion admin (auditoría),model_suplein_premium_activacion,base.group_system,1,0,0,0

@@ -23,4 +23,17 @@
         <field name="interval_type">minutes</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- Diario: retira o activa Suplein Premium según la vigencia (hora de Colombia) y cuadra el estado
+         de los clientes enlazados con Medusa. Corre como el usuario técnico del puente. -->
+    <record id="ir_cron_suplein_premium_clientes" model="ir.cron">
+        <field name="name">SUPLEIN: vencimientos Premium y estado de clientes hacia Medusa</field>
+        <field name="model_id" ref="model_suplein_medusa_customer_snapshot"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_premium_y_clientes()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 05:15:00')"/>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ===================== Estado de clientes publicado (solo lectura) ===================== -->
+    <record id="suplein_medusa_customer_snapshot_view_list" model="ir.ui.view">
+        <field name="name">suplein.medusa.customer.snapshot.list</field>
+        <field name="model">suplein.medusa.customer.snapshot</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="medusa_customer_id"/>
+                <field name="partner_id"/>
+                <field name="is_premium" widget="boolean"/>
+                <field name="premium_until"/>
+                <field name="points_balance"/>
+                <field name="revision" optional="show"/>
+                <field name="last_change_at"/>
+                <field name="last_outbox_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_customer_snapshot_view_search" model="ir.ui.view">
+        <field name="name">suplein.medusa.customer.snapshot.search</field>
+        <field name="model">suplein.medusa.customer.snapshot</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="medusa_customer_id"/>
+                <field name="partner_id"/>
+                <filter name="filter_premium" string="Premium" domain="[('is_premium', '=', True)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_customer_snapshot_action" model="ir.actions.act_window">
+        <field name="name">Clientes publicados (foto)</field>
+        <field name="res_model">suplein.medusa.customer.snapshot</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no hay clientes enlazados con Medusa.</p>
+            <p>Se encola el estado Premium y el saldo de puntos de cada cliente enlazado cuando cambia.</p>
+        </field>
+    </record>
+
+    <!-- ===================== Activaciones de Suplein Premium ===================== -->
+    <record id="suplein_premium_activacion_view_list" model="ir.ui.view">
+        <field name="name">suplein.premium.activacion.list</field>
+        <field name="model">suplein.premium.activacion</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" decoration-info="tipo == 'extension'">
+                <field name="create_date" string="Registrada"/>
+                <field name="partner_id"/>
+                <field name="sale_order_id"/>
+                <field name="tipo" widget="badge" decoration-info="tipo == 'extension'"
+                       decoration-success="tipo == 'activacion'"/>
+                <field name="anios"/>
+                <field name="desde_anterior" optional="hide"/>
+                <field name="hasta_anterior" optional="show"/>
+                <field name="desde_nuevo"/>
+                <field name="hasta_nuevo"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_premium_activacion_action" model="ir.actions.act_window">
+        <field name="name">Activaciones Suplein Premium</field>
+        <field name="res_model">suplein.premium.activacion</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no se ha vendido Suplein Premium.</p>
+            <p>Cada orden confirmada con SUPLEIN-PREMIUM-ANUAL activa o extiende la membresía una sola vez.</p>
+        </field>
+    </record>
+
+    <record id="action_suplein_medusa_sincronizar_clientes" model="ir.actions.server">
+        <field name="name">Sincronizar clientes a outbox</field>
+        <field name="model_id" ref="model_suplein_medusa_customer_snapshot"/>
+        <field name="state">code</field>
+        <field name="code">action = model._accion_sincronizar_manual()</field>
+        <field name="groups_id" eval="[(6, 0, [ref('base.group_system')])]"/>
+    </record>
+
+    <menuitem id="menu_suplein_medusa_customer_snapshot" name="Clientes publicados"
+              parent="menu_suplein_medusa_root" action="suplein_medusa_customer_snapshot_action"
+              sequence="50" groups="base.group_system"/>
+    <menuitem id="menu_suplein_premium_activacion" name="Activaciones Premium"
+              parent="menu_suplein_medusa_root" action="suplein_premium_activacion_action"
+              sequence="60" groups="base.group_system"/>
+    <menuitem id="menu_suplein_medusa_sincronizar_clientes" name="Sincronizar clientes a outbox"
+              parent="menu_suplein_medusa_root" action="action_suplein_medusa_sincronizar_clientes"
+              sequence="70" groups="base.group_system"/>
+</odoo>

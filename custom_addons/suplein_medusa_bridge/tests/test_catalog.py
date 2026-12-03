@@ -275,17 +275,24 @@ class TestSnapshotIncremental(CatalogoCommon):
 
     def test_cuadre_completo_sobre_catalogo_real(self):
         """El cron recorre el catálogo real: excluye servicios/HIST-* y una segunda pasada no encola nada."""
-        ultimo_id = max(self.Outbox.search([]).ids or [0])
+        # Parte de una foto vacía (solo en esta transacción) para ejercitar la carga inicial completa.
+        self.env["suplein.medusa.catalog.snapshot"].search([]).unlink()
         stats = self.env["suplein.medusa.catalog.snapshot"]._cron_sincronizar_catalogo()
         self.assertFalse(stats["omitido"])
         self.assertGreater(stats["encolados"], 0)
-        nuevos = self.Outbox.search([("id", ">", ultimo_id)])
+        # Cada SKU encolado queda con su evento en la foto (si la base ya tenía ese mismo evento r1,
+        # la deduplicación devuelve el existente en lugar de crear otro).
+        fotos = self.env["suplein.medusa.catalog.snapshot"].search([])
+        self.assertEqual(len(fotos), stats["encolados"])
+        nuevos = fotos.mapped("last_outbox_id")
         self.assertEqual(len(nuevos), stats["encolados"])
+        self.assertTrue(all(ev.event_type == "catalog.sku.updated" for ev in nuevos))
         for ev in nuevos:
             data = json.loads(ev.payload_json)
             self.assertFalse(sku_excluido_web(data["sku"]), data["sku"])
             self.assertGreaterEqual(data["available"], 0)
             self.assertEqual(ev.create_uid, self.bridge_user)
+        self.assertTrue(all(f.create_uid == self.bridge_user for f in fotos))
         self.assertEqual(self.env["suplein.medusa.catalog.snapshot"]._cron_sincronizar_catalogo()["encolados"], 0)
 
     def test_validar_entrega_en_bq_encola_automaticamente(self):
