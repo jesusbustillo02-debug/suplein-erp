@@ -210,4 +210,20 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_puntos --tes
 docker compose restart odoo
 ```
 
+### `suplein_vencimientos` — SUPLEIN Vencimientos de Lotes
+
+Alertas preventivas de vencimiento para los lotes de suplementos (menú **Inventario → Productos → Vencimientos de lotes**, solo usuarios de Inventario). Depende de `stock` y `product_expiry` (que aporta `stock.lot.expiration_date`).
+
+- **Campos en `stock.lot`** (calculados, almacenados y de solo lectura): `dias_restantes` (días calendario, hora de Colombia, entre hoy y el vencimiento; negativo si ya venció) y `estado_vencimiento`: *Vigente*, *Alerta 60 días*, *Alerta 30 días*, *Alerta 15 días*, *Vencido* y *Sin fecha de vencimiento*.
+- **Umbrales por compañía** (Ajustes → Compañías → pestaña *Vencimientos SUPLEIN*): `suplein_venc_umbral_60` / `_30` / `_15`, por defecto **60 / 30 / 15** días; deben ser positivos y decrecientes. Clasificación con los valores por defecto: `días ≤ 0` → vencido (vence hoy o ya venció); `1–15` → alerta 15 días; `16–30` → alerta 30; `31–60` → alerta 60; `> 60` → vigente. Cambiar un umbral reclasifica al instante los lotes de esa compañía.
+- **Lotes sin fecha** (p. ej. los `MIG-BQ-<SKU>` de la migración sin `expiration_date`): quedan en *Sin fecha de vencimiento*; nunca cuentan como vigentes ni vencidos y nunca se les inventa una fecha.
+- **Vista**: lista con lote, producto, **cantidad en stock** (`product_qty`, solo lectura, con total), vencimiento, días restantes y estado con colores. Filtros *Próximos a vencer* (60/30/15) y *Vencidos* (activos por defecto), uno por alerta, *Vigentes*, *Sin fecha* y *Con stock*; agrupaciones por estado, producto y mes de vencimiento. El formulario estándar del lote muestra el estado y los días restantes.
+- **Cron diario** (*SUPLEIN: recalcular días restantes y alertas de vencimiento de lotes*): recalcula solo `dias_restantes` y `estado_vencimiento` de los lotes con fecha. No toca cantidades (`stock.quant`), movimientos, ventas ni fechas de vencimiento.
+- **Permisos**: no crea modelos; `security/ir.model.access.csv` va solo con la cabecera para no ampliar accesos sobre `stock.lot` (rigen los de Inventario). Los umbrales solo los cambia quien puede editar la compañía; el portal no ve lotes.
+
+```powershell
+docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_vencimientos --test-enable --test-tags /suplein_vencimientos --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'
+docker compose restart odoo
+```
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.

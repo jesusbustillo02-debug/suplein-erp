@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_company_form_suplein_vencimientos" model="ir.ui.view">
+        <field name="name">res.company.form.suplein.vencimientos</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Vencimientos SUPLEIN" name="suplein_vencimientos">
+                    <group string="Umbrales de alerta de vencimiento de lotes (días antes de vencer)">
+                        <field name="suplein_venc_umbral_60"/>
+                        <field name="suplein_venc_umbral_30"/>
+                        <field name="suplein_venc_umbral_15"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
