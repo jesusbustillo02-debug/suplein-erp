@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_suplein_puntos" model="ir.ui.view">
+        <field name="name">sale.order.form.suplein.puntos</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_suplein_puntos_canjear" type="object" string="Canjear puntos"
+                        icon="fa-gift" groups="sales_team.group_sale_salesman"
+                        invisible="state not in ('draft', 'sent') or not partner_id or suplein_puntos_canje_id"/>
+                <button name="action_suplein_puntos_anular_canje" type="object" string="Anular canje de puntos"
+                        groups="sales_team.group_sale_salesman"
+                        invisible="state not in ('draft', 'sent') or not suplein_puntos_canje_vigente"
+                        confirm="Se devolverán los puntos al cliente y se quitará el descuento. Esta orden no podrá volver a canjear puntos. ¿Continuar?"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <field name="suplein_puntos_canje_id" invisible="1"/>
+                <field name="suplein_puntos_canje_vigente" invisible="1"/>
+                <field name="suplein_puntos_saldo_cliente" invisible="not partner_id"
+                       groups="sales_team.group_sale_salesman"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="suplein_puntos_canje_wizard_view_form" model="ir.ui.view">
+        <field name="name">suplein.puntos.canje.wizard.form</field>
+        <field name="model">suplein.puntos.canje.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Canjear puntos SUPLEIN">
+                <group>
+                    <group>
+                        <field name="order_id"/>
+                        <field name="partner_id"/>
+                        <field name="currency_id" invisible="1"/>
+                        <field name="saldo"/>
+                        <field name="tope_cop"/>
+                        <field name="max_puntos"/>
+                    </group>
+                    <group>
+                        <field name="puntos"/>
+                        <field name="puntos_aplicados"/>
+                        <field name="valor_cop"/>
+                        <div colspan="2" class="text-warning" invisible="not recortado">
+                            Supera el máximo canjeable: se aplicará el máximo permitido.
+                        </div>
+                        <field name="recortado" invisible="1"/>
+                    </group>
+                </group>
+                <separator string="Cálculo del tope por margen"/>
+                <field name="resumen" nolabel="1" readonly="1"/>
+                <div class="text-muted">
+                    100 puntos = $ 60 COP de descuento. El descuento se agrega como una línea sin impuestos
+                    y los puntos se descuentan del saldo. Si la orden se cancela, los puntos se devuelven.
+                </div>
+                <footer>
+                    <button name="action_confirmar" type="object" string="Canjear" class="btn-primary"
+                            invisible="max_puntos &lt;= 0"/>
+                    <button string="Cancelar" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

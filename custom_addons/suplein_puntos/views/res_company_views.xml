@@ -8,14 +8,24 @@
             <xpath expr="//notebook" position="inside">
                 <page string="Puntos SUPLEIN" name="suplein_puntos">
                     <group>
-                        <group string="Regla de puntos">
-                            <field name="suplein_puntos_cop_por_punto"/>
+                        <group string="Acumulación">
+                            <field name="suplein_puntos_cop_por_bloque"/>
+                            <field name="suplein_puntos_por_bloque"/>
                             <field name="suplein_puntos_mult_premium"/>
                             <field name="suplein_puntos_auto"/>
                         </group>
+                        <group string="Canje">
+                            <field name="suplein_canje_puntos"/>
+                            <field name="suplein_canje_cop"/>
+                            <field name="suplein_canje_umbral_margen"/>
+                            <field name="suplein_canje_tope_alto"/>
+                            <field name="suplein_canje_tope_bajo"/>
+                        </group>
                     </group>
                     <div class="text-muted">
-                        Los cambios aplican solo a movimientos nuevos; los ya registrados conservan sus puntos.
+                        Por defecto: 500 puntos por cada $ 10.000 COP completos (1,5x para Suplein Premium) y
+                        100 puntos = $ 60 COP de descuento, con tope del 15 % en líneas con margen mayor al 30 %
+                        y del 10 % en el resto. Los cambios aplican solo a movimientos nuevos.
                     </div>
                 </page>
             </xpath>

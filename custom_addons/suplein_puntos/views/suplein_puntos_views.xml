@@ -15,6 +15,7 @@
                 <field name="tipo" widget="badge"
                        decoration-success="tipo == 'compra'"
                        decoration-danger="tipo == 'redencion'"
+                       decoration-info="tipo == 'reverso'"
                        decoration-warning="tipo == 'ajuste'"/>
                 <field name="sale_order_id" optional="show"/>
                 <field name="monto_cop" sum="Total COP" optional="show"/>
@@ -59,7 +60,8 @@
                         </group>
                     </group>
                     <div class="text-muted">
-                        Compra: puntos = monto COP ÷ COP por punto × multiplicador (redondeo a la mitad hacia arriba).
+                        Compra: puntos = bloques completos de $ 10.000 × 500 × multiplicador (1,5 Premium), hacia abajo.
+                        Canje en una cotización: botón "Canjear puntos" (100 puntos = $ 60 COP, con tope por margen).
                         Redención: escribe los puntos a canjear (se registran en negativo y no pueden superar el saldo).
                         Ajuste: puntos positivos o negativos con motivo (solo gerentes de Ventas).
                         Los movimientos guardados no se editan; para corregir, registra un ajuste.

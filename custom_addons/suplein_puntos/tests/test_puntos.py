@@ -13,76 +13,210 @@ class TestSupleinPuntos(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.Mov = cls.env["suplein.puntos.movimiento"]
-        cls.env.company.write({"suplein_puntos_cop_por_punto": 1000,
-                               "suplein_puntos_mult_premium": 1.5,
-                               "suplein_puntos_auto": True})
+        cls.env.company.write({
+            "suplein_puntos_cop_por_bloque": 10000, "suplein_puntos_por_bloque": 500,
+            "suplein_puntos_mult_premium": 1.5, "suplein_puntos_auto": True,
+            "suplein_canje_puntos": 100, "suplein_canje_cop": 60, "suplein_canje_umbral_margen": 30.0,
+            "suplein_canje_tope_alto": 15.0, "suplein_canje_tope_bajo": 10.0,
+        })
         cls.std = cls.env["res.partner"].create({"name": "Cliente estándar test"})
         cls.prem = cls.env["res.partner"].create({"name": "Cliente premium test",
                                                   "is_company": True, "suplein_es_premium": True})
-        cls.product = cls.env["product.product"].create({
-            "name": "Proteína puntos test", "type": "consu", "is_storable": True, "list_price": 150000})
+        Product = cls.env["product.product"]
+        cls.product = Product.create({"name": "Proteína puntos test", "type": "consu",
+                                      "is_storable": True, "list_price": 150000})
+        cls.alto = Product.create({"name": "Margen 50 test", "type": "consu", "is_storable": True,
+                                   "list_price": 100000, "standard_price": 50000})
+        cls.bajo = Product.create({"name": "Margen 20 test", "type": "consu", "is_storable": True,
+                                   "list_price": 100000, "standard_price": 80000})
+        cls.justo = Product.create({"name": "Margen 30 test", "type": "consu", "is_storable": True,
+                                    "list_price": 100000, "standard_price": 70000})
+        cls.descuento = cls.env.ref("suplein_puntos.product_suplein_puntos_descuento")
 
     def _compra(self, partner, monto):
         return self.Mov.create({"partner_id": partner.id, "tipo": "compra", "monto_cop": monto})
 
-    def _orden(self, partner, precio=150000):
+    def _dar(self, partner, puntos):
+        return self.Mov.create({"partner_id": partner.id, "tipo": "ajuste", "puntos": puntos,
+                                "motivo": "Saldo de prueba"})
+
+    def _orden(self, partner, lineas=None):
+        lineas = lineas or [(self.product, 150000)]
         return self.env["sale.order"].create({
             "partner_id": partner.id,
-            "order_line": [(0, 0, {"product_id": self.product.id, "product_uom_qty": 1,
-                                   "price_unit": precio, "tax_id": [(5, 0, 0)]})],
+            "order_line": [(0, 0, {"product_id": p.id, "product_uom_qty": 1, "price_unit": precio,
+                                   "tax_id": [(5, 0, 0)]}) for p, precio in lineas],
         })
 
+    def _linea_descuento(self, order):
+        return order.order_line.filtered(lambda l: l.product_id == self.descuento)
+
+    # --- 1. Acumulación: 500 puntos por cada $ 10.000 y 1,5x Premium ------------------
     def test_standard_vs_premium(self):
         std = self._compra(self.std, 150000)
         prem = self._compra(self.prem, 150000)
-        self.assertEqual((std.multiplicador, std.puntos), (1.0, 150))
-        self.assertEqual((prem.multiplicador, prem.puntos), (1.5, 225))
-        self.assertEqual(self.std.suplein_puntos_saldo, 150)
-        self.assertEqual(self.prem.suplein_puntos_saldo, 225)
+        self.assertEqual((std.multiplicador, std.puntos), (1.0, 7500))      # 15 bloques × 500
+        self.assertEqual((prem.multiplicador, prem.puntos), (1.5, 11250))   # 7500 × 1,5
+        self.assertEqual(self.std.suplein_puntos_saldo, 7500)
+        self.assertEqual(self.prem.suplein_puntos_saldo, 11250)
 
-    def test_rounding_half_up(self):
-        self.assertEqual(self._compra(self.std, 1500).puntos, 2)    # 1.5 -> 2
-        self.assertEqual(self._compra(self.std, 1499).puntos, 1)
-        self.assertEqual(self._compra(self.prem, 1000).puntos, 2)   # 1.5 -> 2
-
-    def test_redemption_and_adjustment(self):
-        self._compra(self.std, 100000)                               # +100
-        red = self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 40,
-                               "motivo": "Canje shaker"})
-        self.assertEqual(red.puntos, -40)                            # el signo se normaliza
-        self.assertEqual(self.std.suplein_puntos_saldo, 60)
-        self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 15, "motivo": "Bono"})
-        self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": -5, "motivo": "Corrección"})
-        self.assertEqual(self.std.suplein_puntos_saldo, 70)
-        with self.assertRaises(ValidationError):                    # saldo insuficiente
-            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 71})
-        with self.assertRaises(ValidationError):                    # ajuste sin motivo
-            self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 3})
+    def test_only_full_blocks_floor(self):
+        self.assertEqual(self._compra(self.std, 9999).puntos, 0)
+        self.assertEqual(self._compra(self.std, 10000).puntos, 500)
+        self.assertEqual(self._compra(self.std, 19999.99).puntos, 500)
+        self.assertEqual(self._compra(self.prem, 10000).puntos, 750)
+        self.env.company.suplein_puntos_mult_premium = 1.33
+        self.assertEqual(self._compra(self.prem, 10000).puntos, 665)
+        self.env.company.write({"suplein_puntos_mult_premium": 1.5, "suplein_puntos_por_bloque": 333})
+        self.assertEqual(self._compra(self.prem, 10000).puntos, 499)          # 499,5 -> 499
 
     def test_ledger_immutable_and_multiplier_frozen(self):
         mov = self._compra(self.std, 100000)
         self.std.suplein_es_premium = True                           # sube de nivel después
-        self.env.company.suplein_puntos_cop_por_punto = 500          # cambia la regla después
-        self.assertEqual((mov.multiplicador, mov.puntos), (1.0, 100))
+        self.env.company.suplein_puntos_cop_por_bloque = 5000        # cambia la regla después
+        self.assertEqual((mov.multiplicador, mov.puntos), (1.0, 5000))
         with self.assertRaises(UserError):
             mov.puntos = 999
         mov.motivo = "Nota editable"
-        self.assertEqual(self._compra(self.std, 100000).puntos, 300)  # nuevos: 100000/500 × 1.5
+        self.assertEqual(self._compra(self.std, 100000).puntos, 15000)  # 20 bloques × 500 × 1,5
 
     def test_child_contact_uses_commercial_partner(self):
         hijo = self.env["res.partner"].create({"name": "Contacto hijo", "parent_id": self.prem.id})
-        self.assertTrue(hijo.suplein_es_premium)                     # campo comercial heredado
+        self.assertTrue(hijo.suplein_es_premium)
         mov = self._compra(hijo, 10000)
         self.assertEqual(mov.partner_id, self.prem)
-        self.assertEqual(mov.puntos, 15)
+        self.assertEqual(mov.puntos, 750)
 
+    def test_redemption_and_adjustment(self):
+        self._compra(self.std, 20000)                                # +1000
+        red = self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 400,
+                               "motivo": "Canje shaker"})
+        self.assertEqual(red.puntos, -400)
+        self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 15, "motivo": "Bono"})
+        self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": -5, "motivo": "Corrección"})
+        self.assertEqual(self.std.suplein_puntos_saldo, 610)
+        with self.assertRaises(ValidationError):                    # saldo insuficiente
+            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 611})
+        with self.assertRaises(ValidationError):                    # ajuste sin motivo
+            self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 3})
+
+    # --- 2. Canje: 100 puntos = $ 60 y topes por margen -------------------------------
+    def test_redemption_value(self):
+        a_cop, a_pts = self.Mov._puntos_a_cop, self.Mov._cop_a_puntos_max
+        self.assertEqual((a_cop(100), a_cop(150), a_cop(99), a_cop(0), a_cop(-5)), (60, 90, 59, 0, 0))
+        self.assertEqual((a_pts(60), a_pts(25000), a_pts(59)), (100, 41666, 98))
+        order = self._orden(self.std)
+        self.assertEqual(order._suplein_puntos_normalizar(101), 100)    # 101 pts valen lo mismo que 100
+        self.assertEqual(order._suplein_puntos_normalizar(41666), 41665)
+
+    def test_margin_caps_per_line(self):
+        order = self._orden(self.std, [(self.alto, 100000), (self.bajo, 100000), (self.justo, 100000),
+                                       (self.product, 100000)])       # product sin costo
+        filas, tope = order._suplein_puntos_topes()
+        por_producto = {f["line"].product_id: f for f in filas}
+        self.assertAlmostEqual(por_producto[self.alto]["margen"], 50.0)
+        self.assertEqual(por_producto[self.alto]["pct"], 15.0)
+        self.assertEqual(por_producto[self.bajo]["pct"], 10.0)
+        self.assertEqual(por_producto[self.justo]["pct"], 10.0)          # exactamente 30 % -> 10 %
+        self.assertIsNone(por_producto[self.product]["margen"])          # sin costo -> 10 %
+        self.assertEqual(por_producto[self.product]["pct"], 10.0)
+        self.assertEqual(tope, 15000 + 10000 + 10000 + 10000)
+
+    def test_redeem_clipped_to_margin_cap(self):
+        self._dar(self.std, 100000)
+        order = self._orden(self.std, [(self.alto, 100000), (self.bajo, 100000)])   # tope 25.000
+        wiz = self.env["suplein.puntos.canje.wizard"].create({"order_id": order.id})
+        self.assertEqual((wiz.tope_cop, wiz.saldo, wiz.max_puntos), (25000, 100000, 41665))
+        self.assertIn("margen 50,0 % -> tope 15 %", wiz.resumen)
+        self.assertIn("margen 20,0 % -> tope 10 %", wiz.resumen)
+        wiz.puntos = 999999
+        self.assertTrue(wiz.recortado)
+        self.assertEqual((wiz.puntos_aplicados, wiz.valor_cop), (41665, 24999))
+        action = wiz.action_confirmar()
+        self.assertEqual(action["params"]["type"], "warning")
+        linea = self._linea_descuento(order)
+        self.assertEqual((linea.price_unit, linea.price_total, linea.tax_id.ids), (-24999, -24999, []))
+        self.assertEqual(order._suplein_puntos_canje()[0].puntos, -41665)
+        self.assertEqual(order._suplein_puntos_canje()[0].monto_cop, 24999)
+        self.assertEqual(self.std.suplein_puntos_saldo, 100000 - 41665)
+        self.assertEqual(order.amount_total, 200000 - 24999)
+
+    def test_redeem_clipped_to_balance_and_blocked(self):
+        self._dar(self.std, 1000)
+        order = self._orden(self.std, [(self.alto, 100000)])
+        mov, recortado = order._suplein_puntos_canjear(5000)
+        self.assertTrue(recortado)
+        self.assertEqual((mov.puntos, mov.monto_cop), (-1000, 600))
+        self.assertEqual(self.std.suplein_puntos_saldo, 0)
+        with self.assertRaises(UserError):                         # un canje por orden
+            order._suplein_puntos_canjear(10)
+        sin_saldo = self._orden(self.std, [(self.alto, 100000)])
+        with self.assertRaises(UserError):                         # saldo 0 -> bloqueado
+            sin_saldo._suplein_puntos_canjear(100)
+        self._dar(self.std, 500)
+        sin_saldo.action_confirm()
+        with self.assertRaises(UserError):                         # orden confirmada -> bloqueado
+            sin_saldo._suplein_puntos_canjear(100)
+
+    def test_confirm_requires_matching_discount_and_accrues_on_net(self):
+        self._dar(self.prem, 50000)
+        order = self._orden(self.prem, [(self.alto, 100000), (self.bajo, 100000)])
+        order._suplein_puntos_canjear(41665)                       # descuento 24.999
+        self._linea_descuento(order).price_unit = -30000            # alguien lo edita a mano
+        with self.assertRaises(UserError):
+            order.action_confirm()
+        self._linea_descuento(order).price_unit = -24999
+        order.action_confirm()
+        compra = self.Mov.search([("sale_order_id", "=", order.id), ("tipo", "=", "compra")])
+        self.assertEqual(compra.monto_cop, 175001)                  # se gana sobre lo pagado
+        self.assertEqual(compra.puntos, 17 * 500 * 1.5)
+
+    def test_cancel_and_void_return_points_once(self):
+        self._dar(self.std, 10000)
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order._suplein_puntos_canjear(10000)                       # tope 15.000 > 6.000 del saldo
+        self.assertEqual(self.std.suplein_puntos_saldo, 0)
+        order.action_cancel()
+        self.assertEqual(self.std.suplein_puntos_saldo, 10000)
+        self.assertFalse(order._suplein_puntos_canje()[1])
+        order._suplein_puntos_revertir_canje()                     # idempotente
+        self.assertEqual(self.Mov.search_count([("sale_order_id", "=", order.id), ("tipo", "=", "reverso")]), 1)
+        otra = self._orden(self.std, [(self.alto, 100000)])
+        otra._suplein_puntos_canjear(500)
+        otra.action_suplein_puntos_anular_canje()
+        self.assertFalse(self._linea_descuento(otra))
+        self.assertEqual(self.std.suplein_puntos_saldo, 10000)
+        with self.assertRaises(UserError):                         # la orden ya usó su canje
+            otra._suplein_puntos_canjear(500)
+
+    def test_reverse_cannot_create_points(self):
+        self._dar(self.std, 1000)
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order._suplein_puntos_canjear(1000)
+        with self.assertRaises(ValidationError):
+            self.Mov.create({"partner_id": self.std.id, "tipo": "reverso", "puntos": 5000,
+                             "sale_order_id": order.id})
+        sin_canje = self._orden(self.std)
+        with self.assertRaises(ValidationError):
+            self.Mov.create({"partner_id": self.std.id, "tipo": "reverso", "puntos": 10,
+                             "sale_order_id": sin_canje.id})
+
+    def test_copy_does_not_carry_discount(self):
+        self._dar(self.std, 1000)
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order._suplein_puntos_canjear(1000)
+        copia = order.copy()
+        self.assertFalse(self._linea_descuento(copia))
+        self.assertEqual(copia.order_line.product_id, self.alto)
+
+    # --- 3. Idempotencia y no duplicación ---------------------------------------------
     def test_confirm_hook_and_sync_idempotent(self):
         order = self._orden(self.prem)
         order.action_confirm()
         snap = (order.state, order.amount_total, order.write_date, order.order_line.price_subtotal)
         mov = self.Mov.search([("sale_order_id", "=", order.id)])
         self.assertEqual(len(mov), 1)
-        self.assertEqual((mov.tipo, mov.monto_cop, mov.puntos), ("compra", 150000, 225))
+        self.assertEqual((mov.tipo, mov.monto_cop, mov.puntos), ("compra", 150000, 11250))
         first = self.Mov._sync_from_sales()
         second = self.Mov._sync_from_sales()
         self.assertEqual(second["creados"], 0)
@@ -99,22 +233,34 @@ class TestSupleinPuntos(TransactionCase):
         order.action_confirm()
         self.assertFalse(self.Mov.search([("sale_order_id", "=", order.id)]))
         self.Mov._sync_from_sales()
-        self.assertEqual(self.Mov.search([("sale_order_id", "=", order.id)]).puntos, 150)
+        self.assertEqual(self.Mov.search([("sale_order_id", "=", order.id)]).puntos, 7500)
 
-    def test_unique_purchase_per_order_db(self):
+    def test_unique_movements_per_order_db(self):
         order = self._orden(self.std)
         order.action_confirm()
         with mute_logger("odoo.sql_db"), self.assertRaises(IntegrityError), self.cr.savepoint():
             self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 1000,
                              "sale_order_id": order.id})
+        self._dar(self.std, 20000)
+        cot = self._orden(self.std, [(self.alto, 100000)])
+        cot._suplein_puntos_canjear(100)
+        with mute_logger("odoo.sql_db"), self.assertRaises(IntegrityError), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 100,
+                             "sale_order_id": cot.id})
 
-    def test_salesman_cannot_adjust(self):
+    def test_salesman_can_redeem_but_not_adjust(self):
         vendedor = new_test_user(self.env, login="vendedor_puntos_test",
                                  groups="sales_team.group_sale_salesman")
         Mov = self.Mov.with_user(vendedor)
-        self._compra(self.std, 50000)
+        self._compra(self.std, 50000)                                # +2500
         Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 10})
         with self.assertRaises(AccessError):
             Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 10, "motivo": "x"})
         with self.assertRaises(AccessError):
             Mov.search([], limit=1).unlink()
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order.user_id = vendedor
+        order = order.with_user(vendedor)
+        wiz = self.env["suplein.puntos.canje.wizard"].with_user(vendedor).create({"order_id": order.id})
+        wiz.action_confirmar()
+        self.assertEqual(order._suplein_puntos_canje()[0].puntos, -2490)  # saldo 2490 -> 1494 COP

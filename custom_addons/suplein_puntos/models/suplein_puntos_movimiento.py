@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
 """Libro de movimientos de puntos SUPLEIN.
 
-Regla (transparente y configurable por compañía):
-    puntos_compra = redondeo_mitad_arriba(monto_cop / cop_por_punto × multiplicador)
-    con cop_por_punto = 1.000 y multiplicador 1.0 (estándar) o 1.5 (Suplein Premium) por defecto.
+Reglas (configurables por compañía; valores por defecto):
+    puntos_compra = floor( floor(monto_cop / 10.000) × 500 × multiplicador )
+                    multiplicador = 1.0 estándar / 1.5 Suplein Premium
+    canje:          100 puntos = 60 COP  ->  descuento_cop = floor(puntos × 60 / 100)
+    tope de canje por pedido: suma por línea de 15 % (margen > 30 %) o 10 % (margen <= 30 % o
+                    sin costo) del valor de la línea (ver sale.order._suplein_puntos_topes()).
 
 - El multiplicador y los puntos se fijan al crear el movimiento: cambiar después el nivel del
   cliente o la regla de la compañía no reescribe movimientos existentes.
 - Los movimientos no se editan (salvo el motivo): las correcciones se hacen con un ajuste.
 - Redención = puntos negativos (se normaliza el signo) y nunca deja el saldo en negativo.
-- Una sola compra por orden de venta (índice único parcial + verificación en Python).
+- Idempotencia en base de datos: una compra, un canje y un reverso de canje por orden.
 """
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -37,17 +40,18 @@ class SupleinPuntosMovimiento(models.Model):
     tipo = fields.Selection([
         ("compra", "Compra"),
         ("redencion", "Redención"),
+        ("reverso", "Reverso de canje"),
         ("ajuste", "Ajuste manual"),
     ], string="Tipo", required=True, default="compra", index=True)
     monto_cop = fields.Monetary(string="Monto (COP)", currency_field="currency_id",
-                                help="Valor de la compra que genera los puntos.")
+                                help="Compra: valor que genera los puntos. Canje: descuento en COP.")
     multiplicador = fields.Float(
         string="Multiplicador", digits=(16, 2), compute="_compute_multiplicador",
         store=True, readonly=False, precompute=True,
         help="1.0 estándar; multiplicador Premium de la compañía si el cliente es Suplein Premium.")
     puntos = fields.Integer(
         string="Puntos", compute="_compute_puntos", store=True, readonly=False, precompute=True,
-        help="Positivo al ganar (compra / ajuste positivo), negativo al redimir o ajustar a la baja.")
+        help="Positivo al ganar (compra / reverso / ajuste positivo), negativo al redimir o ajustar a la baja.")
     motivo = fields.Char(string="Motivo")
     fecha = fields.Date(string="Fecha", required=True, default=fields.Date.context_today, index=True)
 
@@ -76,22 +80,53 @@ class SupleinPuntosMovimiento(models.Model):
             else:
                 rec.puntos = rec.puntos or 0
 
+    # ------------------------------------------------------------------
+    # Reglas de cálculo (enteros, siempre hacia abajo)
+    # ------------------------------------------------------------------
     @api.model
     def _calcular_puntos(self, monto_cop, multiplicador, company=None):
+        """floor(monto / bloque) × puntos_por_bloque × multiplicador, hacia abajo."""
         company = company or self.env.company
-        cop_por_punto = company.suplein_puntos_cop_por_punto or 1000
-        bruto = (monto_cop or 0.0) / cop_por_punto * (multiplicador or 0.0)
-        return int(float_round(bruto, precision_digits=0, rounding_method="HALF-UP"))
+        bloque = company.suplein_puntos_cop_por_bloque or 10000
+        bloques = int(float_round(max(0.0, monto_cop or 0.0), precision_digits=2) // bloque)
+        base = bloques * (company.suplein_puntos_por_bloque or 0)
+        # El redondeo previo a 6 decimales evita que 0.1 × 3 = 0.30000000000000004 sume o reste un punto.
+        return int(float_round(base * (multiplicador or 1.0), precision_digits=6) // 1)
+
+    @api.model
+    def _puntos_a_cop(self, puntos, company=None):
+        """Valor del canje en COP enteros: floor(puntos × COP_canje / puntos_canje)."""
+        company = company or self.env.company
+        return max(0, int(puntos or 0)) * company.suplein_canje_cop // (company.suplein_canje_puntos or 100)
+
+    @api.model
+    def _cop_a_puntos_max(self, cop, company=None):
+        """Máximo de puntos cuyo valor no supera `cop` COP."""
+        company = company or self.env.company
+        if not company.suplein_canje_cop:
+            return 0
+        return max(0, int(cop or 0)) * (company.suplein_canje_puntos or 100) // company.suplein_canje_cop
 
     # ------------------------------------------------------------------
     # Integridad del libro
     # ------------------------------------------------------------------
     def init(self):
-        # Idempotencia a nivel de base de datos: una compra por orden. SQL estático.
+        # Idempotencia a nivel de base de datos: una compra, un canje y un reverso por orden.
+        # SQL estático, sin datos de usuario.
         self.env.cr.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS suplein_puntos_movimiento_compra_orden_uniq
                 ON suplein_puntos_movimiento (sale_order_id)
              WHERE tipo = 'compra' AND sale_order_id IS NOT NULL
+        """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS suplein_puntos_movimiento_redencion_orden_uniq
+                ON suplein_puntos_movimiento (sale_order_id)
+             WHERE tipo = 'redencion' AND sale_order_id IS NOT NULL
+        """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS suplein_puntos_movimiento_reverso_orden_uniq
+                ON suplein_puntos_movimiento (sale_order_id)
+             WHERE tipo = 'reverso' AND sale_order_id IS NOT NULL
         """)
 
     @api.model_create_multi
@@ -112,7 +147,7 @@ class SupleinPuntosMovimiento(models.Model):
             raise UserError("Los movimientos de puntos no se modifican: registra un ajuste manual.")
         return super().write(vals)
 
-    @api.constrains("tipo", "puntos", "monto_cop", "motivo")
+    @api.constrains("tipo", "puntos", "monto_cop", "motivo", "sale_order_id")
     def _check_movimiento(self):
         for rec in self:
             if rec.tipo == "compra" and (rec.puntos < 0 or rec.monto_cop < 0):
@@ -121,6 +156,12 @@ class SupleinPuntosMovimiento(models.Model):
                 raise ValidationError("Indica cuántos puntos se redimen (mayor que cero).")
             if rec.tipo == "ajuste" and (rec.puntos == 0 or not (rec.motivo or "").strip()):
                 raise ValidationError("Un ajuste manual necesita puntos distintos de cero y un motivo.")
+            if rec.tipo == "reverso":
+                # Solo devuelve exactamente lo canjeado en esa orden (no sirve para crear puntos).
+                canje = self.search([("tipo", "=", "redencion"), ("sale_order_id", "=", rec.sale_order_id.id),
+                                     ("sale_order_id", "!=", False)], limit=1)
+                if not canje or canje.partner_id != rec.partner_id or rec.puntos != -canje.puntos:
+                    raise ValidationError("Un reverso debe devolver exactamente los puntos canjeados en su orden.")
         for partner in self.filtered(lambda r: r.puntos < 0).partner_id:
             if partner.suplein_puntos_saldo < 0:
                 raise ValidationError(
