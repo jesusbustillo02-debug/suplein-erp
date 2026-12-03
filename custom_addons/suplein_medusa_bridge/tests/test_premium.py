@@ -93,15 +93,117 @@ class TestPremiumCicloDeVida(PremiumCommon):
         cliente = self._cliente("cus_TEST_PREM_2")
         orden = self._orden(cliente, [(self.premium, 1)])
         hasta = cliente.suplein_premium_hasta
-        orden._action_cancel()
-        orden.action_draft()
-        orden.action_confirm()
+        Activacion = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("suplein.premium.activacion")
+        self.assertFalse(Activacion._registrar(orden.id, cliente.id, 1))
         self.assertEqual(cliente.suplein_premium_hasta, hasta)
         self.assertEqual(self.Activacion.search_count([("sale_order_id", "=", orden.id)]), 1)
         with mute_logger("odoo.sql_db"), self.assertRaises(psycopg2.IntegrityError), self.env.cr.savepoint():
             self.Activacion.create({"partner_id": cliente.id, "sale_order_id": orden.id, "tipo": "activacion",
                                     "desde_nuevo": self.hoy, "hasta_nuevo": self.hoy})
             self.env.flush_all()
+
+
+@tagged("post_install", "-at_install")
+class TestPremiumCancelacion(PremiumCommon):
+
+    def _act(self, orden):
+        return self.Activacion.search([("sale_order_id", "=", orden.id)], order="id asc")
+
+    def test_cancelar_la_unica_compra_retira_premium(self):
+        cliente = self._cliente("cus_TEST_CAN_1")
+        orden = self._orden(cliente, [(self.premium, 1)], user=self.vendedor)
+        self.assertTrue(cliente.suplein_es_premium)
+        orden.with_user(self.vendedor)._action_cancel()
+        self.assertEqual((cliente.suplein_premium_desde, cliente.suplein_premium_hasta,
+                          cliente.suplein_es_premium), (False, False, False))
+        act = self._act(orden)
+        self.assertTrue(act.revertida and act.revertida_at)
+        self.assertEqual(act.write_uid, self.bridge_user)
+        self.assertEqual((self._ultimo("cus_TEST_CAN_1")["is_premium"],
+                          self._ultimo("cus_TEST_CAN_1")["premium_until"]), (False, None))
+        # Cancelar de nuevo no hace nada.
+        n = len(self._eventos("cus_TEST_CAN_1"))
+        self.env["suplein.medusa.customer.snapshot"]._entorno_puente(
+            "suplein.premium.activacion")._revertir_por_ordenes([orden.id])
+        self.assertEqual(len(self._eventos("cus_TEST_CAN_1")), n)
+
+        # Volver a confirmar la orden cancelada la reactiva con una activación nueva.
+        orden.action_draft()
+        orden.action_confirm()
+        self.assertEqual(cliente.suplein_premium_hasta, self.hoy + relativedelta(years=1))
+        self.assertTrue(cliente.suplein_es_premium)
+        self.assertEqual(self._act(orden).mapped("revertida"), [True, False])
+
+    def test_cancelar_la_ultima_extension_vuelve_a_la_vigencia_anterior(self):
+        cliente = self._cliente(None)
+        primera = self._orden(cliente, [(self.premium, 1)])
+        segunda = self._orden(cliente, [(self.premium, 1)])
+        un_anio = self.hoy + relativedelta(years=1)
+        self.assertEqual(cliente.suplein_premium_hasta, un_anio + relativedelta(years=1))
+        segunda._action_cancel()
+        self.assertEqual((cliente.suplein_premium_desde, cliente.suplein_premium_hasta), (self.hoy, un_anio))
+        self.assertTrue(cliente.suplein_es_premium)
+        primera._action_cancel()
+        self.assertEqual((cliente.suplein_premium_hasta, cliente.suplein_es_premium), (False, False))
+
+    def test_cancelar_una_compra_antigua_conserva_las_posteriores(self):
+        cliente = self._cliente(None)
+        hace_un_mes = self.hoy - timedelta(days=30)
+        Activacion = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("suplein.premium.activacion")
+        antigua = self.env["sale.order"].create({"partner_id": cliente.id, "order_line": [
+            (0, 0, {"product_id": self.premium.id, "product_uom_qty": 1, "price_unit": 30000,
+                    "tax_id": [(5, 0, 0)]})]})
+        antigua.action_confirm()
+        # Simula que la primera compra fue hace un mes: se rehace su activación con esa fecha.
+        self._act(antigua).with_user(self.bridge_user).write({"revertida": True})
+        Activacion._registrar(antigua.id, cliente.id, 1, hoy=hace_un_mes)
+        Activacion._recalcular_vigencia(cliente)
+        self.assertEqual(cliente.suplein_premium_hasta, hace_un_mes + relativedelta(years=1))
+        reciente = self._orden(cliente, [(self.premium, 1)])
+        self.assertEqual(cliente.suplein_premium_hasta, hace_un_mes + relativedelta(years=2))
+
+        # Se cancela la compra ANTIGUA: queda solo la reciente, que sin la antigua habría sido una
+        # activación desde hoy.
+        antigua._action_cancel()
+        self.assertEqual((cliente.suplein_premium_desde, cliente.suplein_premium_hasta),
+                         (self.hoy, self.hoy + relativedelta(years=1)))
+        self.assertTrue(cliente.suplein_es_premium)
+        self.assertFalse(self._act(reciente).revertida)
+
+    def test_cancelar_restaura_estado_previo_vencido_o_manual(self):
+        vencido_desde, vencido_hasta = self.hoy - timedelta(days=400), self.hoy - timedelta(days=35)
+        vencido = self._cliente(None, suplein_premium_desde=vencido_desde, suplein_premium_hasta=vencido_hasta)
+        orden = self._orden(vencido, [(self.premium, 1)])
+        self.assertTrue(vencido.suplein_es_premium)
+        orden._action_cancel()
+        self.assertEqual((vencido.suplein_premium_desde, vencido.suplein_premium_hasta,
+                          vencido.suplein_es_premium), (vencido_desde, vencido_hasta, False))
+
+        cortesia = self._cliente(None, suplein_es_premium=True)
+        orden = self._orden(cortesia, [(self.premium, 1)])
+        self.assertEqual(self._act(orden).premium_anterior, True)
+        orden._action_cancel()
+        self.assertEqual((cortesia.suplein_premium_hasta, cortesia.suplein_es_premium), (False, True),
+                         "Un Premium manual previo se conserva")
+
+    def test_cancelar_orden_sin_premium_no_toca_la_vigencia(self):
+        cliente = self._cliente(None)
+        self._orden(cliente, [(self.premium, 1)])
+        hasta = cliente.suplein_premium_hasta
+        otra = self._orden(cliente, [(self.proteina, 1)])
+        otra._action_cancel()
+        self.assertEqual(cliente.suplein_premium_hasta, hasta)
+        self.assertTrue(cliente.suplein_es_premium)
+
+    def test_bitacora_inmutable(self):
+        cliente = self._cliente(None)
+        act = self._act(self._orden(cliente, [(self.premium, 1)]))
+        Act = act.with_user(self.bridge_user)
+        with self.assertRaises(AccessError):
+            Act.write({"hasta_nuevo": self.hoy + relativedelta(years=5)})
+        Act.write({"revertida": True})
+        with self.assertRaises(AccessError):
+            Act.write({"revertida": False})
 
     def test_membresia_vencida_se_reactiva_desde_hoy(self):
         cliente = self._cliente(None, suplein_premium_desde=self.hoy - timedelta(days=400),
@@ -198,9 +300,11 @@ class TestOutboxCliente(PremiumCommon):
                                                       "puntos": 500})
         self.assertEqual(self._ultimo("cus_TEST_OUT_1")["points_balance"], 7000)
 
-        # Cancelar la orden anula los puntos ganados: también se publica.
+        # Cancelar la orden anula los puntos ganados y revierte la membresía: ambos se publican.
         orden._action_cancel()
-        self.assertEqual(self._ultimo("cus_TEST_OUT_1")["points_balance"], -500)
+        self.assertEqual(self._ultimo("cus_TEST_OUT_1"), {
+            "medusa_customer_id": "cus_TEST_OUT_1", "is_premium": False, "premium_until": None,
+            "points_balance": -500, "revision": self._ultimo("cus_TEST_OUT_1")["revision"]})
 
     def test_fallo_del_puente_no_bloquea_la_venta(self):
         cliente = self._cliente("cus_TEST_OUT_ERR")

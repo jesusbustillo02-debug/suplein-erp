@@ -5,7 +5,7 @@
                "entrada idempotente, cola de salida con reintentos, SKU único y sincronización "
                "incremental de stock (BQ/Existencias) y precio base, alta de clientes y ciclo de "
                "vida de Suplein Premium",
-    "version": "18.0.1.2.0",
+    "version": "18.0.1.3.0",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",

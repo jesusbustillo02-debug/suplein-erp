@@ -45,8 +45,9 @@
         <field name="name">suplein.premium.activacion.list</field>
         <field name="model">suplein.premium.activacion</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0" decoration-info="tipo == 'extension'">
-                <field name="create_date" string="Registrada"/>
+            <list create="0" edit="0" delete="0" decoration-info="tipo == 'extension'"
+                  decoration-muted="revertida">
+                <field name="fecha"/>
                 <field name="partner_id"/>
                 <field name="sale_order_id"/>
                 <field name="tipo" widget="badge" decoration-info="tipo == 'extension'"
@@ -56,6 +57,8 @@
                 <field name="hasta_anterior" optional="show"/>
                 <field name="desde_nuevo"/>
                 <field name="hasta_nuevo"/>
+                <field name="revertida" widget="boolean"/>
+                <field name="revertida_at" optional="hide"/>
             </list>
         </field>
     </record>

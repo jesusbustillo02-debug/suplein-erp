@@ -39,3 +39,17 @@ class SaleOrder(models.Model):
             return
         for order_id, partner_id, anios in pendientes:
             Activacion._registrar(order_id, partner_id, anios)
+
+    def _action_cancel(self):
+        # Después de que suplein_puntos anule los puntos: la compra Premium cancelada deja de contar
+        # y la vigencia se recalcula con las compras restantes. No escribe en la orden.
+        res = super()._action_cancel()
+        canceladas = self.filtered(lambda o: o.state == "cancel")
+        if canceladas:
+            Activacion = self.env["suplein.medusa.customer.snapshot"]._entorno_puente(
+                "suplein.premium.activacion")
+            if Activacion is None:
+                _logger.error("Puente Medusa: falta el usuario técnico; no se revirtió Suplein Premium.")
+            else:
+                Activacion._revertir_por_ordenes(canceladas.ids)
+        return res
