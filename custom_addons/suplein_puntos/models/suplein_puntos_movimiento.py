@@ -12,7 +12,13 @@ Reglas (configurables por compañía; valores por defecto):
   cliente o la regla de la compañía no reescribe movimientos existentes.
 - Los movimientos no se editan (salvo el motivo): las correcciones se hacen con un ajuste.
 - Redención = puntos negativos (se normaliza el signo) y nunca deja el saldo en negativo.
-- Idempotencia en base de datos: una compra, un canje y un reverso de canje por orden.
+- Anulación de compra = devuelve exactamente los puntos ganados por una orden cancelada. Es la
+  única salida de puntos que puede dejar el saldo bajo cero (si el cliente ya los gastó): una
+  cancelación no puede bloquearse por falta de saldo y el saldo negativo impide nuevos canjes.
+- Concurrencia: todo movimiento que descuenta puntos bloquea antes la fila del cliente
+  (SELECT ... FOR UPDATE); dos canjes simultáneos se serializan y no gastan el mismo saldo.
+- Idempotencia en base de datos: una compra, un canje, un reverso y una anulación por orden.
+- Los productos tipo servicio (membresía, descuento por puntos, envío) no generan puntos.
 """
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -41,6 +47,7 @@ class SupleinPuntosMovimiento(models.Model):
         ("compra", "Compra"),
         ("redencion", "Redención"),
         ("reverso", "Reverso de canje"),
+        ("anulacion", "Anulación de compra"),
         ("ajuste", "Ajuste manual"),
     ], string="Tipo", required=True, default="compra", index=True)
     monto_cop = fields.Monetary(string="Monto (COP)", currency_field="currency_id",
@@ -111,7 +118,8 @@ class SupleinPuntosMovimiento(models.Model):
     # Integridad del libro
     # ------------------------------------------------------------------
     def init(self):
-        # Idempotencia a nivel de base de datos: una compra, un canje y un reverso por orden.
+        # Idempotencia a nivel de base de datos: una compra, un canje, un reverso y una
+        # anulación por orden.
         # SQL estático, sin datos de usuario.
         self.env.cr.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS suplein_puntos_movimiento_compra_orden_uniq
@@ -128,18 +136,41 @@ class SupleinPuntosMovimiento(models.Model):
                 ON suplein_puntos_movimiento (sale_order_id)
              WHERE tipo = 'reverso' AND sale_order_id IS NOT NULL
         """)
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS suplein_puntos_movimiento_anulacion_orden_uniq
+                ON suplein_puntos_movimiento (sale_order_id)
+             WHERE tipo = 'anulacion' AND sale_order_id IS NOT NULL
+        """)
+
+    @api.model
+    def _suplein_bloquear_clientes(self, partner_ids):
+        """Bloquea (FOR UPDATE) las filas res.partner de los clientes hasta el fin de la
+        transacción, en orden de id para evitar interbloqueos. Con el aislamiento REPEATABLE
+        READ de Odoo, una transacción que espera este bloqueo mientras otra cambia el saldo
+        falla por serialización y Odoo la reintenta con el saldo ya actualizado."""
+        ids = sorted({pid for pid in partner_ids if pid})
+        for partner_id in ids:
+            # Consulta parametrizada: el id viaja como parámetro, nunca interpolado.
+            self.env.cr.execute("SELECT id FROM res_partner WHERE id = %s FOR UPDATE", (partner_id,))
+        if ids:
+            self.env["res.partner"].browse(ids).invalidate_recordset(["suplein_puntos_saldo"])
 
     @api.model_create_multi
     def create(self, vals_list):
         es_gerente = self.env.su or self.env.user.has_group("sales_team.group_sale_manager")
+        a_bloquear = []
         for vals in vals_list:
             if vals.get("tipo") == "ajuste" and not es_gerente:
                 raise AccessError("Solo un gerente de Ventas puede registrar ajustes manuales de puntos.")
             if vals.get("partner_id"):
                 vals["partner_id"] = self.env["res.partner"].browse(
                     vals["partner_id"]).commercial_partner_id.id
-            if vals.get("tipo") == "redencion" and (vals.get("puntos") or 0) > 0:
+            if vals.get("tipo") in ("redencion", "anulacion") and (vals.get("puntos") or 0) > 0:
                 vals["puntos"] = -vals["puntos"]
+            if vals.get("tipo") in ("redencion", "anulacion") or (vals.get("puntos") or 0) < 0:
+                a_bloquear.append(vals.get("partner_id"))
+        # Antes de validar el saldo: bloquear a los clientes cuyos puntos se descuentan.
+        self._suplein_bloquear_clientes(a_bloquear)
         return super().create(vals_list)
 
     def write(self, vals):
@@ -162,7 +193,16 @@ class SupleinPuntosMovimiento(models.Model):
                                      ("sale_order_id", "!=", False)], limit=1)
                 if not canje or canje.partner_id != rec.partner_id or rec.puntos != -canje.puntos:
                     raise ValidationError("Un reverso debe devolver exactamente los puntos canjeados en su orden.")
-        for partner in self.filtered(lambda r: r.puntos < 0).partner_id:
+            if rec.tipo == "anulacion":
+                # Solo descuenta exactamente lo ganado por la compra de esa orden.
+                compra = self.search([("tipo", "=", "compra"), ("sale_order_id", "=", rec.sale_order_id.id),
+                                      ("sale_order_id", "!=", False)], limit=1)
+                if not compra or compra.partner_id != rec.partner_id or rec.puntos != -compra.puntos \
+                        or rec.puntos >= 0:
+                    raise ValidationError(
+                        "Una anulación debe descontar exactamente los puntos ganados por la compra de su orden.")
+        # La anulación de una compra cancelada puede dejar el saldo negativo (ver docstring).
+        for partner in self.filtered(lambda r: r.puntos < 0 and r.tipo != "anulacion").partner_id:
             if partner.suplein_puntos_saldo < 0:
                 raise ValidationError(
                     "Saldo insuficiente: %s quedaría con %s puntos." % (
@@ -173,7 +213,9 @@ class SupleinPuntosMovimiento(models.Model):
     # ------------------------------------------------------------------
     @api.model
     def _registrar_compras(self, orders):
-        """Crea el movimiento de compra de cada orden confirmada que aún no lo tenga."""
+        """Crea el movimiento de compra de cada orden confirmada que aún no lo tenga.
+        El monto es la base elegible de la orden (sin líneas de servicio; ver
+        sale.order._suplein_puntos_base_compra()); si es 0 no se registra compra."""
         orders = orders.filtered(lambda o: o.state == "sale" and o.amount_total > 0)
         if not orders:
             return self.browse()
@@ -181,6 +223,9 @@ class SupleinPuntosMovimiento(models.Model):
                               ("sale_order_id", "in", orders.ids)]).sale_order_id.ids)
         vals_list = []
         for order in orders.filtered(lambda o: o.id not in ya):
+            base = order._suplein_puntos_base_compra()
+            if base <= 0:
+                continue
             company = order.company_id
             fecha = fields.Date.context_today(self, order.date_order)
             vals_list.append({
@@ -188,8 +233,7 @@ class SupleinPuntosMovimiento(models.Model):
                 "sale_order_id": order.id,
                 "company_id": company.id,
                 "tipo": "compra",
-                "monto_cop": order.currency_id._convert(order.amount_total, company.currency_id,
-                                                       company, fecha),
+                "monto_cop": order.currency_id._convert(base, company.currency_id, company, fecha),
                 "fecha": fecha,
                 "motivo": "Compra %s" % order.name,
             })

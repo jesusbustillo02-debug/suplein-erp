@@ -8,11 +8,20 @@ description: Reglas de integración y Fuente Única de Verdad entre suplein-erp 
 ## Fuente Única de Verdad
 | Dominio | Manda **Odoo 18** | Manda **Medusa v2** |
 |---|---|---|
-| Stock real | Bodega Barranquilla | — |
-| Precio | Base regular (COP) | Suplein Premium, combos -10%, cupón `BIENVENIDO10`, Puntos de Disciplina |
+| Stock real | Solo `BQ/Existencias` (`RM/Existencias` excluido de la web) | — |
+| Precio | Base regular (COP, precio final al público) | Suplein Premium, combos -10%, cupón `BIENVENIDO10` |
+| Puntos | Saldo, reglas y movimientos (`suplein_puntos`) | Solo consulta y solicita canjes a Odoo |
 | Abastecimiento | Compras a proveedores, costos, lotes/vencimientos | — |
-| Ventas | Manuales (WhatsApp/mostrador) | Ventas web |
+| Ventas | Manuales (WhatsApp/mostrador): nunca salen hacia Medusa | Ventas web (entran a Odoo) |
 | Contenido | — | SEO, descripciones web, FAQs, `servings`, imágenes (Cloudflare R2) |
+
+## Decisiones cerradas (Fase 0, 2026-12-03)
+- **Puntos:** Odoo es el único dueño del saldo y de las reglas; Medusa no guarda saldo paralelo. Los canjes web se registran en `suplein.puntos.movimiento` (un canje, un reverso, una compra y una anulación por pedido, con índices únicos).
+- **Disponibilidad web:** `free_qty` leído con contexto `location` = `BQ/Existencias`; nunca escribir en `stock.quant`.
+- **IVA:** precio Medusa = precio final. Al crear el `sale.order` web, cada línea refleja lo cobrado (impuesto con precio incluido o línea sin recargo); **nunca** sumar 19 % encima.
+- **Dirección:** pedidos Medusa → Odoo. Hacia Medusa solo salen estados de pedidos con `medusa_order_id`; los pedidos manuales de Odoo jamás.
+- **Servicios y cupones:** líneas `type='service'` (membresía, descuento por puntos, envío) no generan puntos ni cuentan para el tope 15 % / 10 %. Los cupones llegan aplicados en el precio neto de cada línea; el tope se calcula sobre ese neto.
+- **Cancelación:** devuelve el canje y anula los puntos ganados del pedido, una sola vez.
 
 ## Puente: SKU
 `default_code` (Odoo) = `sku` (Medusa). Único, en MAYÚSCULAS, sin espacios ni tildes (`^[A-Z0-9][A-Z0-9-]*$`). Validar con constraint en Odoo y en el importador.

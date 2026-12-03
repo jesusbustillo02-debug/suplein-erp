@@ -2,7 +2,7 @@
 {
     "name": "SUPLEIN Puntos por Compra",
     "summary": "500 puntos por cada $10.000 COP (1,5x Suplein Premium), canje 100 puntos = $60 COP con tope por margen",
-    "version": "18.0.2.0.0",
+    "version": "18.0.2.1.0",
     "category": "Sales/Sales",
     "author": "SUPLEIN",
     "license": "LGPL-3",

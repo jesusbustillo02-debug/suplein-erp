@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 """Integración de puntos con sale.order.
 
-- Acumulación: al confirmar se registra el movimiento de compra (idempotente).
+- Acumulación: al confirmar se registra el movimiento de compra (idempotente) sobre la base
+  elegible: líneas de productos físicos (no servicio) menos el descuento por puntos.
 - Canje (solo cotizaciones en borrador/enviadas): descuento en COP = floor(puntos × 60 / 100),
   limitado por el saldo y por el tope por margen de cada línea (15 % si margen > 30 %, si no 10 %).
+  Las líneas de servicio (membresía, descuento por puntos, envío) no cuentan para el tope.
   Se registra una redención ligada a la orden y una línea de descuento sin impuestos.
-- Al cancelar la orden (o anular el canje en borrador) se devuelve exactamente lo canjeado.
-Las órdenes históricas ya confirmadas no pasan por ningún hook de este archivo.
+- Al cancelar la orden (o anular el canje en borrador) se devuelve exactamente lo canjeado; al
+  cancelar también se anulan los puntos que ganó la compra (una sola vez por orden).
+Las órdenes históricas ya confirmadas no pasan por ningún hook de este archivo salvo que se
+cancelen: entonces solo se crean movimientos nuevos (nunca se reescriben los existentes).
 """
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -49,11 +53,30 @@ class SaleOrder(models.Model):
         return self.env.ref("suplein_puntos.product_suplein_puntos_descuento", raise_if_not_found=False) \
             or self.env["product.product"]
 
+    @staticmethod
+    def _suplein_es_servicio(product):
+        return product.type == "service"
+
+    def _suplein_puntos_base_compra(self):
+        """Monto (moneda de la orden) que genera puntos: valor pagado de las líneas de productos
+        físicos (no servicio) menos la línea de descuento por puntos. Excluye membresía
+        (SUPLEIN-PREMIUM-ANUAL), envíos y demás servicios. Nunca negativo."""
+        self.ensure_one()
+        descuento = self._suplein_producto_descuento()
+        base = 0.0
+        for line in self.order_line:
+            if line.display_type or not line.product_id:
+                continue
+            if line.product_id == descuento or not self._suplein_es_servicio(line.product_id):
+                base += line.price_total
+        return max(0.0, base)
+
     def _suplein_puntos_topes(self):
         """Tope de descuento por línea. Margen = (subtotal sin IVA − costo) / subtotal sin IVA,
         con costo = standard_price × cantidad. Margen > umbral (30 %) -> tope alto (15 %);
         margen <= umbral, sin costo o sin datos -> tope bajo (10 %). El tope se aplica sobre el
-        valor de la línea con impuestos (lo que paga el cliente) y se redondea hacia abajo."""
+        valor neto de la línea con impuestos (lo realmente pagado, ya con cupones o descuentos de
+        línea) y se redondea hacia abajo. Las líneas de servicio no cuentan."""
         self.ensure_one()
         company = self.company_id
         descuento = self._suplein_producto_descuento()
@@ -61,6 +84,7 @@ class SaleOrder(models.Model):
         filas = []
         for line in self.order_line:
             if (line.display_type or not line.product_id or line.product_id == descuento
+                    or self._suplein_es_servicio(line.product_id)
                     or line.price_subtotal <= 0 or line.price_total <= 0):
                 continue
             qty = line.product_uom._compute_quantity(line.product_uom_qty, line.product_id.uom_id)
@@ -115,12 +139,14 @@ class SaleOrder(models.Model):
         descuento = self._suplein_producto_descuento()
         if not descuento:
             raise UserError("Falta el producto de descuento por puntos; actualiza el módulo suplein_puntos.")
+        Mov = self.env["suplein.puntos.movimiento"]
+        # Bloquea al cliente antes de leer su saldo: el máximo se calcula sobre el saldo vigente.
+        Mov._suplein_bloquear_clientes([self.partner_id.commercial_partner_id.id])
         info = self._suplein_puntos_resumen_canje()
         if info["max_puntos"] <= 0:
             raise UserError("No hay puntos canjeables: saldo %s puntos, tope por margen %s." % (
                 info["saldo"], fmt_cop(info["tope_cop"])))
         aplicados = self._suplein_puntos_normalizar(min(puntos, info["max_puntos"]))
-        Mov = self.env["suplein.puntos.movimiento"]
         valor = Mov._puntos_a_cop(aplicados, self.company_id)
         mov = Mov.create({
             "partner_id": self.partner_id.commercial_partner_id.id,
@@ -161,6 +187,26 @@ class SaleOrder(models.Model):
             if quitar_linea and order.state in ESTADOS_COTIZACION:
                 order.order_line.filtered(lambda l: l.product_id == descuento).unlink()
         return revertidos
+
+    def _suplein_puntos_anular_compra(self):
+        """Descuenta exactamente los puntos ganados por la compra de cada orden, una sola vez
+        (índice único por orden). Crea movimientos nuevos; nunca modifica la compra original."""
+        Mov = self.env["suplein.puntos.movimiento"]
+        if not self.ids:
+            return Mov
+        compras = Mov.search([("tipo", "=", "compra"), ("sale_order_id", "in", self.ids),
+                              ("puntos", ">", 0)])
+        ya = set(Mov.search([("tipo", "=", "anulacion"),
+                             ("sale_order_id", "in", self.ids)]).sale_order_id.ids)
+        return Mov.create([{
+            "partner_id": compra.partner_id.id,
+            "sale_order_id": compra.sale_order_id.id,
+            "company_id": compra.company_id.id,
+            "tipo": "anulacion",
+            "puntos": -compra.puntos,
+            "monto_cop": compra.monto_cop,
+            "motivo": "Anulación de puntos por cancelación de %s" % compra.sale_order_id.name,
+        } for compra in compras if compra.sale_order_id.id not in ya])
 
     def action_suplein_puntos_canjear(self):
         self.ensure_one()
@@ -207,7 +253,9 @@ class SaleOrder(models.Model):
 
     def _action_cancel(self):
         res = super()._action_cancel()
-        self.filtered(lambda o: o.state == "cancel")._suplein_puntos_revertir_canje()
+        canceladas = self.filtered(lambda o: o.state == "cancel")
+        canceladas._suplein_puntos_revertir_canje()
+        canceladas._suplein_puntos_anular_compra()
         return res
 
     def copy_data(self, default=None):

@@ -16,6 +16,7 @@
                        decoration-success="tipo == 'compra'"
                        decoration-danger="tipo == 'redencion'"
                        decoration-info="tipo == 'reverso'"
+                       decoration-muted="tipo == 'anulacion'"
                        decoration-warning="tipo == 'ajuste'"/>
                 <field name="sale_order_id" optional="show"/>
                 <field name="monto_cop" sum="Total COP" optional="show"/>
@@ -48,7 +49,7 @@
                             <field name="motivo" required="tipo == 'ajuste'"
                                    placeholder="Ej.: canje por shaker, corrección de compra..."/>
                         </group>
-                        <group string="Compra" invisible="tipo != 'compra'">
+                        <group string="Compra" invisible="tipo not in ('compra', 'anulacion')">
                             <field name="sale_order_id" readonly="id"/>
                             <field name="currency_id" invisible="1"/>
                             <field name="monto_cop" readonly="id"/>
@@ -64,6 +65,8 @@
                         Canje en una cotización: botón "Canjear puntos" (100 puntos = $ 60 COP, con tope por margen).
                         Redención: escribe los puntos a canjear (se registran en negativo y no pueden superar el saldo).
                         Ajuste: puntos positivos o negativos con motivo (solo gerentes de Ventas).
+                        Anulación de compra: se registra sola al cancelar una orden y descuenta los puntos que ganó.
+                        Los productos tipo servicio (membresía, envío) no suman puntos ni cuentan para el tope de canje.
                         Los movimientos guardados no se editan; para corregir, registra un ajuste.
                     </div>
                 </sheet>
@@ -81,6 +84,7 @@
                 <field name="motivo"/>
                 <filter name="compras" string="Compras" domain="[('tipo', '=', 'compra')]"/>
                 <filter name="redenciones" string="Redenciones" domain="[('tipo', '=', 'redencion')]"/>
+                <filter name="anulaciones" string="Anulaciones de compra" domain="[('tipo', '=', 'anulacion')]"/>
                 <filter name="ajustes" string="Ajustes" domain="[('tipo', '=', 'ajuste')]"/>
                 <separator/>
                 <filter name="ganados" string="Puntos ganados" domain="[('puntos', '&gt;', 0)]"/>

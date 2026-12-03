@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from psycopg2 import IntegrityError
+from psycopg2.errors import LockNotAvailable
 
+from odoo import sql_db
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools import mute_logger
@@ -32,6 +34,11 @@ class TestSupleinPuntos(TransactionCase):
         cls.justo = Product.create({"name": "Margen 30 test", "type": "consu", "is_storable": True,
                                     "list_price": 100000, "standard_price": 70000})
         cls.descuento = cls.env.ref("suplein_puntos.product_suplein_puntos_descuento")
+        # Servicios: membresía (como SUPLEIN-PREMIUM-ANUAL) y envío (futuro).
+        cls.membresia = Product.create({"name": "Membresía Premium test", "type": "service",
+                                        "default_code": "TEST-PREMIUM-ANUAL", "list_price": 30000})
+        cls.envio = Product.create({"name": "Envío test", "type": "service",
+                                    "default_code": "TEST-ENVIO", "list_price": 10000})
 
     def _compra(self, partner, monto):
         return self.Mov.create({"partner_id": partner.id, "tipo": "compra", "monto_cop": monto})
@@ -264,3 +271,151 @@ class TestSupleinPuntos(TransactionCase):
         wiz = self.env["suplein.puntos.canje.wizard"].with_user(vendedor).create({"order_id": order.id})
         wiz.action_confirmar()
         self.assertEqual(order._suplein_puntos_canje()[0].puntos, -2490)  # saldo 2490 -> 1494 COP
+
+    # --- 4. Fase 0: bloqueo concurrente, anulación al cancelar y servicios ------------
+    def _cancelar(self, order):
+        if order.locked:
+            order.action_unlock()
+        return order.with_context(disable_cancel_warning=True).action_cancel()
+
+    def _bloqueo_externo(self, partner):
+        """Bloquea la fila del cliente desde otra conexión, como lo haría otra transacción que
+        está actualizando su saldo (un UPDATE toma FOR NO KEY UPDATE). Ese bloqueo no choca con
+        los FOR KEY SHARE que el test toma al crear registros que apuntan al cliente, pero sí
+        con el FOR UPDATE del canje. El cliente debe existir fuera de la transacción del test."""
+        otra = sql_db.db_connect(self.env.cr.dbname).cursor()
+        try:
+            otra.execute("SELECT id FROM res_partner WHERE id = %s FOR NO KEY UPDATE NOWAIT",
+                         (partner.id,))
+        except Exception:
+            otra.close()
+            raise
+        return otra
+
+    def test_debit_locks_partner_row(self):
+        cliente = self.env.ref("base.partner_root")        # fila ya confirmada en la base
+        saldo_inicial = cliente.suplein_puntos_saldo
+        order = self._orden(cliente, [(self.alto, 100000)])
+        otra = self._bloqueo_externo(cliente)
+        try:
+            # Redención directa: espera el bloqueo del cliente antes de validar el saldo.
+            with mute_logger("odoo.sql_db"), self.assertRaises(LockNotAvailable), self.cr.savepoint():
+                self.env.cr.execute("SET LOCAL lock_timeout = '300ms'")
+                self.Mov.create({"partner_id": cliente.id, "tipo": "redencion", "puntos": 1})
+            # Canje desde la cotización: bloquea antes de leer el saldo y calcular el máximo.
+            with mute_logger("odoo.sql_db"), self.assertRaises(LockNotAvailable), self.cr.savepoint():
+                self.env.cr.execute("SET LOCAL lock_timeout = '300ms'")
+                order._suplein_puntos_canjear(100)
+        finally:
+            otra.rollback()
+            otra.close()
+        # Liberado el bloqueo, las sumas no tocan la fila (no se bloquean) y el canje funciona.
+        self._dar(cliente, 1000)
+        order._suplein_puntos_canjear(100)
+        self.assertEqual(cliente.suplein_puntos_saldo, saldo_inicial + 900)
+
+    def test_balance_never_negative(self):
+        self._dar(self.std, 1000)
+        primera = self._orden(self.std, [(self.alto, 100000)])
+        primera._suplein_puntos_canjear(1000)
+        self.assertEqual(self.std.suplein_puntos_saldo, 0)
+        segunda = self._orden(self.std, [(self.alto, 100000)])
+        with self.assertRaises(UserError):                         # mismo saldo, segundo canje
+            segunda._suplein_puntos_canjear(1000)
+        with self.assertRaises(ValidationError):
+            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 1})
+        with self.assertRaises(ValidationError):
+            self.Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": -1,
+                             "motivo": "Corrección"})
+        self.assertEqual(self.std.suplein_puntos_saldo, 0)
+
+    def test_cancel_returns_redemption_and_voids_earned_points_once(self):
+        self._dar(self.std, 10000)
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order._suplein_puntos_canjear(10000)                       # descuento 6.000
+        order.action_confirm()
+        compra = self.Mov.search([("sale_order_id", "=", order.id), ("tipo", "=", "compra")])
+        self.assertEqual((compra.monto_cop, compra.puntos), (94000, 4500))
+        compra_antes = (compra.puntos, compra.monto_cop, compra.write_date)
+        self.assertEqual(self.std.suplein_puntos_saldo, 4500)
+        self._cancelar(order)
+        self.assertEqual(order.state, "cancel")
+        anulacion = self.Mov.search([("sale_order_id", "=", order.id), ("tipo", "=", "anulacion")])
+        self.assertEqual((anulacion.puntos, anulacion.monto_cop), (-4500, 94000))
+        self.assertEqual(self.std.suplein_puntos_saldo, 10000)     # canje devuelto, compra anulada
+        # Reintentos: volver a cancelar o llamar directo no duplica nada.
+        order.action_draft()
+        self._cancelar(order)
+        self.assertFalse(order._suplein_puntos_anular_compra())
+        order._suplein_puntos_revertir_canje()
+        conteo = {t: self.Mov.search_count([("sale_order_id", "=", order.id), ("tipo", "=", t)])
+                  for t in ("compra", "redencion", "reverso", "anulacion")}
+        self.assertEqual(conteo, {"compra": 1, "redencion": 1, "reverso": 1, "anulacion": 1})
+        self.assertEqual(self.std.suplein_puntos_saldo, 10000)
+        self.assertEqual(compra_antes, (compra.puntos, compra.monto_cop, compra.write_date))
+
+    def test_cancel_after_points_spent_leaves_debt(self):
+        order = self._orden(self.std)                               # 150.000 -> 7.500 puntos
+        order.action_confirm()
+        self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 7500})
+        self._cancelar(order)                                       # la cancelación no se bloquea
+        self.assertEqual(self.std.suplein_puntos_saldo, -7500)
+        with self.assertRaises(ValidationError):
+            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 1})
+        cot = self._orden(self.std, [(self.alto, 100000)])
+        with self.assertRaises(UserError):
+            cot._suplein_puntos_canjear(100)
+
+    def test_void_must_match_purchase_and_is_unique(self):
+        order = self._orden(self.std)
+        order.action_confirm()                                      # compra de 7.500
+        with self.assertRaises(ValidationError):                    # no coincide con la compra
+            self.Mov.create({"partner_id": self.std.id, "tipo": "anulacion", "puntos": 100,
+                             "sale_order_id": order.id})
+        sin_compra = self._orden(self.std)
+        with self.assertRaises(ValidationError):                    # orden sin compra
+            self.Mov.create({"partner_id": self.std.id, "tipo": "anulacion", "puntos": 10,
+                             "sale_order_id": sin_compra.id})
+        self._cancelar(order)
+        with mute_logger("odoo.sql_db"), self.assertRaises(IntegrityError), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "anulacion", "puntos": 7500,
+                             "sale_order_id": order.id})
+
+    def test_cancel_quotation_without_purchase_has_no_void(self):
+        order = self._orden(self.std)
+        order.action_cancel()                                       # cotización: no ganó puntos
+        self.assertFalse(self.Mov.search([("sale_order_id", "=", order.id)]))
+
+    def test_services_do_not_accrue_points(self):
+        order = self._orden(self.std, [(self.product, 150000), (self.membresia, 30000),
+                                       (self.envio, 10000)])
+        self.assertEqual(order.amount_total, 190000)
+        self.assertEqual(order._suplein_puntos_base_compra(), 150000)
+        order.action_confirm()
+        compra = self.Mov.search([("sale_order_id", "=", order.id), ("tipo", "=", "compra")])
+        self.assertEqual((compra.monto_cop, compra.puntos), (150000, 7500))
+        solo_membresia = self._orden(self.prem, [(self.membresia, 30000)])
+        solo_membresia.action_confirm()
+        self.assertFalse(self.Mov.search([("sale_order_id", "=", solo_membresia.id)]))
+        self.Mov._sync_from_sales()                                 # tampoco por sincronización
+        self.assertFalse(self.Mov.search([("sale_order_id", "=", solo_membresia.id)]))
+
+    def test_services_excluded_from_redemption_cap(self):
+        order = self._orden(self.std, [(self.alto, 100000), (self.membresia, 30000),
+                                       (self.envio, 10000)])
+        filas, tope = order._suplein_puntos_topes()
+        self.assertEqual([f["line"].product_id for f in filas], [self.alto])
+        self.assertEqual(tope, 15000)                               # solo el 15 % de la línea física
+        solo_servicios = self._orden(self.std, [(self.membresia, 30000), (self.envio, 10000)])
+        self.assertEqual(solo_servicios._suplein_puntos_topes(), ([], 0))
+        self._dar(self.std, 100000)
+        with self.assertRaises(UserError):                          # sin líneas físicas no hay canje
+            solo_servicios._suplein_puntos_canjear(1000)
+
+    def test_cap_uses_net_price_after_coupon(self):
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order.order_line.discount = 10                              # cupón aplicado en la línea
+        filas, tope = order._suplein_puntos_topes()
+        self.assertEqual(filas[0]["valor"], 90000)
+        self.assertAlmostEqual(filas[0]["margen"], 44.4444, places=3)   # (90.000 − 50.000) / 90.000
+        self.assertEqual(tope, 13500)                               # 15 % del neto pagado

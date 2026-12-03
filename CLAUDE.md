@@ -15,12 +15,21 @@ SUPLEIN vende suplementos deportivos en Barranquilla / Soledad, Colombia. Moneda
 ## 3. Fuente Única de Verdad
 | Odoo 18 manda | Medusa v2 manda |
 |---|---|
-| Stock real (Bodega Barranquilla) | SEO, descripciones web, FAQs, `servings` |
-| Precio base regular (COP) | Precios Suplein Premium, combos -10%, cupón `BIENVENIDO10` |
+| Stock real (solo `BQ/Existencias`) | SEO, descripciones web, FAQs, `servings` |
+| Precio base regular (COP, precio final al público) | Precios Suplein Premium, combos -10%, cupón `BIENVENIDO10` |
 | Compras, costos, lotes/vencimientos | Imágenes (Cloudflare R2) |
-| Ventas manuales (WhatsApp/mostrador) | Puntos de Disciplina |
+| Ventas manuales (WhatsApp/mostrador) | Experiencia de checkout (consulta y aplica puntos vía Odoo) |
+| **Puntos: saldo, reglas y movimientos** (`suplein_puntos`) | — |
 
 **SKU puente:** `default_code` (Odoo) = `sku` (Medusa); único, MAYÚSCULAS, sin espacios ni tildes. Detalle en la skill `odoo-medusa-sync`.
+
+### 3.1 Decisiones cerradas de la integración Medusa v2 (Fase 0, 2026-12-03)
+1. **Fuente única de puntos:** Odoo (`suplein_puntos`) es el **único** dueño del saldo y de las reglas de puntos (500 pts / $10.000, 1,5x Premium, 100 pts = $60, topes 15 % / 10 %). Medusa **no** guarda saldo paralelo: consulta y solicita canjes a Odoo; el libro `suplein.puntos.movimiento` es la única verdad.
+2. **Almacenes:** la web solo lee disponibilidad de `BQ/Existencias`. `RM/Existencias` es una bodega alterna en la ciudad y queda **excluida** de la sincronización web. Publicar disponibilidad nunca escribe en `stock.quant`.
+3. **Precios e IVA:** los precios publicados en Medusa son **precios finales al público** (IVA incluido si aplica). Al registrar un pedido web en Odoo se respeta lo realmente cobrado: **nunca** sumar 19 % encima.
+4. **Dirección de pedidos:** Medusa → Odoo para pedidos web (idempotencia por `medusa_order_id` único). Los pedidos creados manualmente en Odoo **jamás** se envían a Medusa; Odoo solo devuelve a Medusa estados de pedidos que nacieron en Medusa.
+5. **Servicios y cupones en puntos:** los productos `type='service'` (`SUPLEIN-PREMIUM-ANUAL`, el descuento por puntos y futuros envíos) **no generan puntos ni cuentan** para el tope de canje. El tope se calcula sobre el precio neto realmente pagado después de cupones: los pedidos web llegan con el cupón ya aplicado en el precio de cada línea.
+6. **Cancelaciones:** cancelar un pedido devuelve su canje y anula los puntos que ganó (una sola vez por pedido); los movimientos existentes nunca se reescriben.
 
 ## 4. Reglas de desarrollo Odoo 18
 - Nunca tocar el core; extender con `_inherit`.
