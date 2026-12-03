@@ -229,4 +229,27 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_vencimientos
 docker compose restart odoo
 ```
 
+### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fase 1: base)
+
+Base técnica de la integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). En esta fase **no** sincroniza stock, precios, pedidos ni puntos: solo deja listos la autenticación, la bandeja de entrada y la cola de salida. Depende solo de `base` y no toca `sale.order`, `stock.quant`, `res.partner` ni `suplein.puntos.movimiento`.
+
+- **Usuario y grupo técnicos**: grupo `Medusa Bridge Integration` y usuario interno `medusa_bridge_integration` **sin contraseña ni correo** (no puede iniciar sesión ni recibir invitaciones; no asignarle contraseña). El endpoint y el cron trabajan con `with_user(<usuario técnico>)`, nunca con `sudo()`. El grupo solo puede leer, crear y actualizar los dos modelos del puente (nunca borrar). Los administradores (`base.group_system`) tienen **solo lectura** para auditoría; portal, público y ventas no tienen acceso.
+- **Firma HMAC-SHA256** (`bridge_security.py`, igual en ambas direcciones):
+  - `X-Suplein-Timestamp`: segundos Unix UTC. Se rechaza si `|ahora − timestamp| > 300 s` (anti-replay, ±5 minutos).
+  - `X-Suplein-Signature: sha256=<hex>` con `HMAC_SHA256(secreto, "<timestamp>." + cuerpo_crudo)`. El timestamp va dentro de lo firmado; el cuerpo se firma en bytes tal como viaja (`request.httprequest.get_data()`), sin volver a serializar. Comparación en tiempo constante (`hmac.compare_digest`).
+  - En Medusa (Node): `"sha256=" + crypto.createHmac("sha256", secreto).update(ts + ".").update(rawBody).digest("hex")`.
+  - Secretos solo desde variables de entorno; si faltan, están vacíos o tienen menos de 32 caracteres, el puente **falla cerrado**: los webhooks responden `503` y la cola no envía. Firma, timestamp o cuerpo inválidos → `401`. Las respuestas son genéricas y los logs nunca incluyen secretos, firmas ni cuerpos.
+- **Endpoint de prueba** `POST /suplein/medusa/v1/ping` (`auth='public'` solo para enlazar la BD; `csrf=False` por ser webhook firmado; sin cookie de sesión; cuerpo máx. 64 KB). Cuerpo `{"event_id": "<id único>", "event_type": "ping"}`. Respuestas: `200 {"ok": true, "status": "procesado"}`; el mismo `event_id` repetido → `200 {"status": "duplicado"}` sin reprocesar; `400` JSON o identificadores inválidos; `401`; `413`; `503`.
+- **Bandeja de entrada** `suplein.medusa.evento`: `event_id` con índice **UNIQUE** en PostgreSQL (idempotencia ante reintentos de Medusa, también en carreras concurrentes), `event_type`, `state` (*recibido / procesado / error*), `attempts` (entregas recibidas), `received_at`, `processed_at`, `payload_sha256` (no se guarda el cuerpo) y `error_summary` (máx. 240 caracteres, sin correos, teléfonos/documentos, URLs ni secretos). Un evento en *error* responde `500` y se reprocesa cuando Medusa lo reintenta; uno *procesado* nunca se procesa dos veces. Los tipos se despachan con una lista blanca (`_HANDLERS`).
+- **Cola de salida** `suplein.medusa.outbox`: `event_type`, `dedupe_key` (UNIQUE: encolar dos veces el mismo evento devuelve el existente), `payload_json`, `state` (*pendiente / enviado / error / descartado*), `attempts`, `next_retry_at`, `sent_at`, `last_http_status` y `last_error` (saneado; nunca el cuerpo de la respuesta ni la URL). Se encola con `env["suplein.medusa.outbox"]._encolar(event_type, dedupe_key, payload_dict)`. Cada envío es `POST` JSON `{"id": dedupe_key, "type": event_type, "data": payload}` firmado con `SUPLEIN_MEDUSA_OUTBOX_SECRET`, con `X-Suplein-Event-Id: <dedupe_key>` para que Medusa deduplique, timeout de 10 s y sin seguir redirecciones. Solo `https://` (o `http://` hacia `localhost` / `host.docker.internal`).
+- **Cron** *SUPLEIN: enviar cola de salida a Medusa* (cada 5 minutos, lotes de 50): procesa pendientes y errores vencidos como el usuario técnico y confirma cada envío al momento. Respuesta `2xx` → *enviado*; cualquier otro código o error de red → *error* con **backoff exponencial** (60 s, 120 s, 240 s… tope 6 h) sin perder el registro; al intento 12 → *descartado* (queda para auditoría). Sin URL o secreto válidos no falla ni marca nada: omite el envío (modo seguro).
+- **Menú** Ajustes → **Integración Medusa** (*Eventos recibidos*, *Cola de salida*): listas y formularios de solo lectura, visibles solo para administradores.
+- **Variables de entorno** (en `.env`, plantilla en `.env.example`; `docker-compose.yml` las pasa al contenedor con valor vacío por defecto): `SUPLEIN_MEDUSA_WEBHOOK_SECRET`, `SUPLEIN_MEDUSA_OUTBOX_URL` y `SUPLEIN_MEDUSA_OUTBOX_SECRET`. Generar cada secreto con `openssl rand -hex 32`. Tras cambiarlas hay que **recrear** el contenedor (`docker compose up -d odoo`); `restart` no relee el entorno.
+- **Producción**: Caddy debe dejar pasar `/suplein/medusa/v1/*` (los RPC `/xmlrpc/*` y `/jsonrpc/*` siguen cerrados).
+
+```powershell
+docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_medusa_bridge --test-enable --test-tags /suplein_medusa_bridge --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'
+docker compose restart odoo
+```
+
 Odoo: <http://localhost:8069>. La Master Password local se consulta directamente en `config/odoo.conf` (clave `admin_passwd`); no se imprime ni se versiona.

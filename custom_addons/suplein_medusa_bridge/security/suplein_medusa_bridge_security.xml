@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Grupo técnico: solo lo tiene el usuario de integración. No da acceso a menús ni a otros modelos. -->
+    <record id="group_medusa_bridge_integration" model="res.groups">
+        <field name="name">Medusa Bridge Integration</field>
+        <field name="category_id" ref="base.module_category_hidden"/>
+        <field name="comment">Grupo técnico del puente Odoo ↔ Medusa v2. Permite leer, crear y actualizar
+únicamente los eventos recibidos y la cola de salida del puente (nunca borrar). No asignar a personas.</field>
+    </record>
+
+    <data noupdate="1">
+        <!-- Usuario técnico no interactivo: sin contraseña ni correo (no puede iniciar sesión ni recibir
+             invitaciones). El endpoint y el cron operan con with_user(este usuario), nunca con sudo. -->
+        <record id="user_medusa_bridge" model="res.users" context="{'no_reset_password': True}">
+            <field name="name">Medusa Bridge (integración)</field>
+            <field name="login">medusa_bridge_integration</field>
+            <field name="groups_id" eval="[(6, 0, [ref('base.group_user'), ref('group_medusa_bridge_integration')])]"/>
+        </record>
+    </data>
+</odoo>

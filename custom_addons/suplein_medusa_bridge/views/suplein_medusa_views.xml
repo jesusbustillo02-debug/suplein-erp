@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ===================== Eventos recibidos (bandeja de entrada) ===================== -->
+    <record id="suplein_medusa_evento_view_list" model="ir.ui.view">
+        <field name="name">suplein.medusa.evento.list</field>
+        <field name="model">suplein.medusa.evento</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0"
+                  decoration-success="state == 'procesado'" decoration-danger="state == 'error'">
+                <field name="received_at"/>
+                <field name="event_id"/>
+                <field name="event_type"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'procesado'" decoration-danger="state == 'error'"
+                       decoration-info="state == 'recibido'"/>
+                <field name="attempts"/>
+                <field name="processed_at" optional="show"/>
+                <field name="error_summary" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_evento_view_form" model="ir.ui.view">
+        <field name="name">suplein.medusa.evento.form</field>
+        <field name="model">suplein.medusa.evento</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="event_id"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="event_type"/>
+                            <field name="attempts"/>
+                            <field name="payload_sha256"/>
+                        </group>
+                        <group>
+                            <field name="received_at"/>
+                            <field name="processed_at"/>
+                        </group>
+                    </group>
+                    <group invisible="not error_summary">
+                        <field name="error_summary"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_evento_view_search" model="ir.ui.view">
+        <field name="name">suplein.medusa.evento.search</field>
+        <field name="model">suplein.medusa.evento</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="event_id"/>
+                <field name="event_type"/>
+                <filter name="filter_error" string="Con error" domain="[('state', '=', 'error')]"/>
+                <filter name="filter_procesado" string="Procesados" domain="[('state', '=', 'procesado')]"/>
+                <filter name="filter_reintentos" string="Con reintentos" domain="[('attempts', '>', 1)]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_type" string="Tipo" context="{'group_by': 'event_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_evento_action" model="ir.actions.act_window">
+        <field name="name">Eventos recibidos de Medusa</field>
+        <field name="res_model">suplein.medusa.evento</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no se han recibido eventos de Medusa.</p>
+            <p>Cada evento firmado (HMAC-SHA256) se registra una sola vez por su ID.</p>
+        </field>
+    </record>
+
+    <!-- ===================== Cola de salida ===================== -->
+    <record id="suplein_medusa_outbox_view_list" model="ir.ui.view">
+        <field name="name">suplein.medusa.outbox.list</field>
+        <field name="model">suplein.medusa.outbox</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0"
+                  decoration-success="state == 'enviado'" decoration-warning="state == 'error'"
+                  decoration-muted="state == 'descartado'">
+                <field name="create_date" string="Encolado"/>
+                <field name="event_type"/>
+                <field name="dedupe_key"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'enviado'" decoration-warning="state == 'error'"
+                       decoration-info="state == 'pendiente'"/>
+                <field name="attempts"/>
+                <field name="next_retry_at"/>
+                <field name="sent_at" optional="show"/>
+                <field name="last_http_status" optional="hide"/>
+                <field name="last_error" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_outbox_view_form" model="ir.ui.view">
+        <field name="name">suplein.medusa.outbox.form</field>
+        <field name="model">suplein.medusa.outbox</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="dedupe_key"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="event_type"/>
+                            <field name="attempts"/>
+                            <field name="last_http_status"/>
+                        </group>
+                        <group>
+                            <field name="create_date" string="Encolado"/>
+                            <field name="next_retry_at"/>
+                            <field name="sent_at"/>
+                        </group>
+                    </group>
+                    <group invisible="not last_error">
+                        <field name="last_error"/>
+                    </group>
+                    <separator string="Payload"/>
+                    <field name="payload_json" widget="text" nolabel="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_outbox_view_search" model="ir.ui.view">
+        <field name="name">suplein.medusa.outbox.search</field>
+        <field name="model">suplein.medusa.outbox</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="dedupe_key"/>
+                <field name="event_type"/>
+                <filter name="filter_pendiente" string="Pendientes" domain="[('state', '=', 'pendiente')]"/>
+                <filter name="filter_error" string="Con error" domain="[('state', '=', 'error')]"/>
+                <filter name="filter_descartado" string="Descartados" domain="[('state', '=', 'descartado')]"/>
+                <filter name="filter_enviado" string="Enviados" domain="[('state', '=', 'enviado')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_type" string="Tipo" context="{'group_by': 'event_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_medusa_outbox_action" model="ir.actions.act_window">
+        <field name="name">Cola de salida a Medusa</field>
+        <field name="res_model">suplein.medusa.outbox</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">La cola de salida está vacía.</p>
+            <p>El cron envía cada evento firmado y reintenta con backoff exponencial.</p>
+        </field>
+    </record>
+
+    <!-- ===================== Menú técnico (solo administradores) ===================== -->
+    <menuitem id="menu_suplein_medusa_root" name="Integración Medusa"
+              parent="base.menu_administration" sequence="90" groups="base.group_system"/>
+    <menuitem id="menu_suplein_medusa_evento" name="Eventos recibidos"
+              parent="menu_suplein_medusa_root" action="suplein_medusa_evento_action"
+              sequence="10" groups="base.group_system"/>
+    <menuitem id="menu_suplein_medusa_outbox" name="Cola de salida"
+              parent="menu_suplein_medusa_root" action="suplein_medusa_outbox_action"
+              sequence="20" groups="base.group_system"/>
+</odoo>

@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_suplein_medusa_evento_bridge,suplein.medusa.evento bridge,model_suplein_medusa_evento,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_evento_admin,suplein.medusa.evento admin (auditoría),model_suplein_medusa_evento,base.group_system,1,0,0,0
+access_suplein_medusa_outbox_bridge,suplein.medusa.outbox bridge,model_suplein_medusa_outbox,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_outbox_admin,suplein.medusa.outbox admin (auditoría),model_suplein_medusa_outbox,base.group_system,1,0,0,0

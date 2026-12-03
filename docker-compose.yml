@@ -37,6 +37,10 @@ services:
       PORT: 5432
       USER: ${POSTGRES_USER}
       PASSWORD: ${POSTGRES_PASSWORD}
+      # Puente Medusa (suplein_medusa_bridge): vacíos por defecto = fail-closed.
+      SUPLEIN_MEDUSA_WEBHOOK_SECRET: ${SUPLEIN_MEDUSA_WEBHOOK_SECRET:-}
+      SUPLEIN_MEDUSA_OUTBOX_URL: ${SUPLEIN_MEDUSA_OUTBOX_URL:-}
+      SUPLEIN_MEDUSA_OUTBOX_SECRET: ${SUPLEIN_MEDUSA_OUTBOX_SECRET:-}
     volumes:
       - suplein_erp_web_data:/var/lib/odoo
       - ./config:/etc/odoo

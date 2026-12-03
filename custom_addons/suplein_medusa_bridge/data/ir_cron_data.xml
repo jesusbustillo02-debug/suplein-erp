@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Se ejecuta como OdooBot solo para arrancar: el código baja de inmediato al usuario técnico
+         del puente (with_user) antes de leer o escribir la cola. -->
+    <record id="ir_cron_suplein_medusa_outbox" model="ir.cron">
+        <field name="name">SUPLEIN: enviar cola de salida a Medusa (firma HMAC, reintentos con backoff)</field>
+        <field name="model_id" ref="model_suplein_medusa_outbox"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_procesar_outbox()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>
