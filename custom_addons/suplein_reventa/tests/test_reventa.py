@@ -450,3 +450,33 @@ class TestSupleinReventaSms(TransactionCase):
         self.assertTrue(seg.aviso_7d_enviado)
         with self.assertRaises(UserError):
             seg.action_enviar_sms_ahora()                           # ya no hay pendiente
+
+    # --- Botón "Enviar SMS ahora" en la vista compilada del formulario ---------------
+    def test_send_now_button_in_compiled_form(self):
+        from lxml import etree
+        arch = etree.fromstring(self.Seg.get_view(
+            self.env.ref("suplein_reventa.suplein_reventa_seguimiento_view_form").id, "form")["arch"])
+        botones = arch.xpath("//header/button[@name='action_enviar_sms_ahora']")
+        self.assertEqual(len(botones), 2)
+        # Uno resaltado con aviso pendiente y otro visible en cualquier seguimiento abierto.
+        self.assertIn("not aviso_sms_pendiente", [b.get("invisible") for b in botones])
+        self.assertIn("aviso_sms_pendiente or estado in ('recompra_realizada', 'descartado')",
+                      [b.get("invisible") for b in botones])
+        self.assertTrue(arch.xpath("//header/button[@name='action_probar_sms']"))
+        for flag in ("aviso_15d_enviado", "aviso_7d_enviado", "aviso_0d_enviado"):
+            self.assertEqual(arch.xpath("//field[@name='%s']" % flag)[0].get("readonly"), "1")
+
+    def test_send_now_explains_when_nothing_pending(self):
+        lejos = self._seg(40)
+        with patch(POST) as post, self.assertRaisesRegex(UserError, "aviso de 15 días corresponde al"):
+            lejos.action_enviar_sms_ahora()
+        post.assert_not_called()
+        marcado = self._seg(5)
+        for hito in ("15d", "7d", "0d"):
+            marcado.action_marcar_aviso_enviado(hito)
+        with self.assertRaisesRegex(UserError, r"\(7d\) ya está marcado como enviado"):
+            marcado.action_enviar_sms_ahora()
+        with patch(POST, return_value=self._resp()) as post:     # la prueba usa el hito por días
+            marcado.action_probar_sms()
+        self.assertIn("Te quedan 5 dias", post.call_args.kwargs["json"]["message"])
+        self.assertEqual(post.call_args.kwargs["json"]["test"], 1)

@@ -59,10 +59,16 @@
                             invisible="alerta_reventa != 'aviso_7d' or aviso_7d_enviado"/>
                     <button name="action_marcar_aviso_0d_enviado" type="object" string="Aviso 0 días enviado"
                             invisible="alerta_reventa != 'aviso_0d' or aviso_0d_enviado"/>
+                    <!-- Siempre visible en seguimientos abiertos; resaltado cuando hay aviso pendiente.
+                         Si no hay nada que enviar, el método explica el motivo al operador. -->
                     <button name="action_enviar_sms_ahora" type="object" string="Enviar SMS ahora"
                             class="btn-primary" invisible="not aviso_sms_pendiente"
                             confirm="¿Enviar ahora el aviso SMS pendiente a este cliente?"/>
+                    <button name="action_enviar_sms_ahora" type="object" string="Enviar SMS ahora"
+                            class="btn-secondary"
+                            invisible="aviso_sms_pendiente or estado in ('recompra_realizada', 'descartado')"/>
                     <button name="action_probar_sms" type="object" string="Probar SMS (test)"
+                            class="btn-secondary"
                             invisible="estado in ('recompra_realizada', 'descartado')"/>
                     <button name="action_marcar_recompra" type="object" string="Recompra realizada"
                             invisible="estado in ('recompra_realizada', 'descartado')"/>
@@ -105,11 +111,11 @@
                         </group>
                         <group string="Avisos de recompra">
                             <field name="fecha_aviso_15d"/>
-                            <field name="aviso_15d_enviado"/>
+                            <field name="aviso_15d_enviado" readonly="1"/>
                             <field name="fecha_aviso_7d"/>
-                            <field name="aviso_7d_enviado"/>
+                            <field name="aviso_7d_enviado" readonly="1"/>
                             <field name="fecha_aviso_0d"/>
-                            <field name="aviso_0d_enviado"/>
+                            <field name="aviso_0d_enviado" readonly="1"/>
                             <field name="aviso_sms_pendiente" invisible="not aviso_sms_pendiente"
                                    decoration-warning="aviso_sms_pendiente"/>
                         </group>

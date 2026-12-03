@@ -551,7 +551,7 @@ class SupleinReventaSeguimiento(models.Model):
         self.ensure_one()
         hito = self._sms_hito_pendiente()
         if not hito:
-            raise UserError("Este seguimiento no tiene un aviso de SMS pendiente hoy.")
+            raise UserError(self._sms_motivo_sin_pendiente())
         res = self._enviar_aviso_sms(hito, manual=True)
         if res["ok"]:
             if res["dry_run"]:
@@ -560,10 +560,34 @@ class SupleinReventaSeguimiento(models.Model):
             return self._notificacion("SMS enviado", "Aviso %s enviado y marcado." % hito, "success")
         return self._notificacion("SMS no enviado", "Motivo: %s." % res["error"], "danger")
 
-    def action_probar_sms(self):
-        """Botón: prueba el aviso pendiente (o el de 15 días) siempre con test=1; no marca nada."""
+    def _sms_hito_por_dias(self):
+        """Hito que corresponde a los días restantes, haya sido enviado o no (para pruebas)."""
+        dias = ((self.fecha_fin_estimada - fields.Date.context_today(self)).days
+                if self.fecha_fin_estimada else 99)
+        return "0d" if dias <= 0 else "7d" if dias <= 7 else "15d"
+
+    def _sms_motivo_sin_pendiente(self):
+        """Explica al operador por qué hoy no hay SMS que enviar (sin datos del cliente)."""
         self.ensure_one()
-        hito = self._sms_hito_pendiente() or "15d"
+        if self.estado in ESTADOS_CERRADOS:
+            return "El seguimiento está cerrado (%s); no se envían avisos." % dict(
+                self._fields["estado"].selection)[self.estado]
+        if not self.fecha_fin_estimada:
+            return "El seguimiento no tiene fecha de fin estimada."
+        dias = (self.fecha_fin_estimada - fields.Date.context_today(self)).days
+        if dias > 15:
+            return ("Aún no hay aviso que enviar: quedan %s días. El aviso de 15 días corresponde al %s."
+                    % (dias, self.fecha_aviso_15d.strftime("%d/%m/%Y")))
+        if dias < -AVISO_0D_DIAS_GRACIA:
+            return ("El producto se agotó hace %s días; ya no se envía el aviso de \"se acaba hoy\"."
+                    % -dias)
+        return ("El aviso que corresponde hoy (%s) ya está marcado como enviado. Use \"Probar SMS "
+                "(test)\" para validar el mensaje sin enviarlo." % self._sms_hito_por_dias())
+
+    def action_probar_sms(self):
+        """Botón: prueba el aviso pendiente (o el que corresponde por días) con test=1; no marca nada."""
+        self.ensure_one()
+        hito = self._sms_hito_pendiente() or self._sms_hito_por_dias()
         res = self._enviar_aviso_sms(hito, force_test=True, manual=True)
         if res["ok"]:
             return self._notificacion("Prueba de SMS", "LabsMobile validó el aviso %s (test=1)." % hito, "success")
