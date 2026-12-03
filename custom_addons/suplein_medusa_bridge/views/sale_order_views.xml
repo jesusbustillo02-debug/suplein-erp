@@ -11,10 +11,16 @@
                         <group>
                             <field name="medusa_order_id"/>
                             <field name="medusa_display_id"/>
+                            <field name="suplein_web_status" widget="badge"
+                                   decoration-success="suplein_web_status == 'entregado'"
+                                   decoration-info="suplein_web_status in ('despachado', 'preparando')"
+                                   decoration-danger="suplein_web_status == 'cancelado'"/>
                         </group>
                         <group>
                             <field name="medusa_coupon_code"/>
                             <field name="medusa_payment_ref"/>
+                            <field name="suplein_web_transportadora"/>
+                            <field name="suplein_web_numero_guia"/>
                         </group>
                     </group>
                 </page>

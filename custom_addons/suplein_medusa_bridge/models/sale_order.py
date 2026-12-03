@@ -3,11 +3,12 @@
 
 Regla de oro (CLAUDE.md §3.1, decisión 4): **solo** los pedidos que nacieron en Medusa
 (`medusa_order_id` informado) pueden generar eventos de pedido hacia Medusa. Todo envío saliente
-relacionado con órdenes pasa por `_suplein_medusa_notificar_estado`, que filtra con el helper
+relacionado con órdenes pasa por `_suplein_medusa_sincronizar_estado`, que filtra con el helper
 único `_suplein_es_pedido_medusa`. Además, una regla de registro limita al usuario técnico a leer
 y escribir solo pedidos con `medusa_order_id`, y la cola de salida rechaza eventos `order.*` sin
 ese id. Los pedidos manuales (WhatsApp / mostrador) jamás salen hacia Medusa.
 """
+import json
 import logging
 
 from odoo import Command, _, api, fields, models
@@ -24,6 +25,18 @@ EVENT_TYPE_ESTADO_PEDIDO = "order.status.updated"
 SKU_ENVIO = "SUPLEIN-ENVIO"
 ENVIO_XMLID = "suplein_medusa_bridge.product_suplein_envio"
 TEAM_WEB_XMLID = "suplein_medusa_bridge.crm_team_web"
+ESTADOS_WEB = [("recibido", "Recibido"), ("confirmado", "Confirmado"), ("preparando", "Preparando"),
+               ("despachado", "Despachado"), ("entregado", "Entregado"), ("cancelado", "Cancelado")]
+# Estado de la casilla de seguimiento -> valor de `status` en `order.status.updated`.
+ESTADOS_API = {"recibido": "received", "confirmado": "confirmed", "preparando": "preparing",
+               "despachado": "shipped", "entregado": "delivered", "cancelado": "cancelled"}
+# Un evento nuevo solo si cambia algo de esto (updated_at y revision no cuentan).
+CAMPOS_COMPARADOS = ("status", "carrier", "tracking_number", "delivered_at", "odoo_order")
+
+
+def _iso(valor):
+    """Datetime UTC de Odoo -> ISO 8601 con Z (o None)."""
+    return valor.strftime("%Y-%m-%dT%H:%M:%SZ") if valor else None
 
 
 class ErrorPedido(Exception):
@@ -40,6 +53,11 @@ class SaleOrder(models.Model):
     medusa_coupon_code = fields.Char(string="Cupón web", copy=False, readonly=True)
     medusa_payment_ref = fields.Char(string="Referencia de pago", copy=False, readonly=True,
                                      help="Referencia del pago en Bold u otra pasarela.")
+    suplein_web_status = fields.Selection(
+        ESTADOS_WEB, string="Estado de seguimiento web", compute="_compute_suplein_web_status",
+        help="Lo que ve el cliente en la casilla de seguimiento de la tienda web.")
+    suplein_web_transportadora = fields.Char(string="Transportadora", compute="_compute_suplein_web_status")
+    suplein_web_numero_guia = fields.Char(string="Número de guía", compute="_compute_suplein_web_status")
 
     def init(self):
         super().init()
@@ -59,28 +77,107 @@ class SaleOrder(models.Model):
         self.ensure_one()
         return bool(self.medusa_order_id)
 
-    def _suplein_medusa_notificar_estado(self, estado):
-        """Encola `order.status.updated` para los pedidos web de `self` (los manuales se descartan
-        aquí, sin excepción). Corre como el usuario técnico y nunca bloquea la operación."""
-        web = self.filtered(lambda o: o._suplein_es_pedido_medusa())
-        if not web:
+    # ------------------------------------------------------------------
+    # Estado de seguimiento web (Fase 5). No almacenado: no reescribe pedidos históricos.
+    # ------------------------------------------------------------------
+    def _suplein_despachos(self):
+        """Salidas del pedido que cuentan para el seguimiento (sin las canceladas)."""
+        self.ensure_one()
+        return self.picking_ids.filtered(
+            lambda p: p.picking_type_code == "outgoing" and p.state != "cancel").sorted("id")
+
+    @api.depends("state", "picking_ids.state", "picking_ids.suplein_entregado",
+                 "picking_ids.suplein_transportadora", "picking_ids.suplein_numero_guia")
+    def _compute_suplein_web_status(self):
+        for order in self:
+            despachos = order._suplein_despachos() if order.id else self.env["stock.picking"]
+            if order.state == "cancel":
+                estado = "cancelado"
+            elif order.state != "sale":
+                estado = "recibido"
+            elif despachos and all(p.state == "done" for p in despachos):
+                estado = "entregado" if all(despachos.mapped("suplein_entregado")) else "despachado"
+            elif any(p.state in ("assigned", "done") for p in despachos):
+                estado = "preparando"
+            else:
+                estado = "confirmado"
+            con_guia = despachos.filtered(lambda p: p.suplein_transportadora or p.suplein_numero_guia)[-1:]
+            order.suplein_web_status = estado
+            order.suplein_web_transportadora = con_guia.suplein_transportadora or False
+            order.suplein_web_numero_guia = con_guia.suplein_numero_guia or False
+
+    def _suplein_medusa_estado_payload(self):
+        """Payload de `order.status.updated` (sin datos personales del cliente)."""
+        self.ensure_one()
+        entregas = self._suplein_despachos().mapped("suplein_entregado_at")
+        entregado_at = max(entregas) if entregas and self.suplein_web_status == "entregado" else False
+        return {
+            "medusa_order_id": self.medusa_order_id,
+            "odoo_order": self.name,
+            "status": ESTADOS_API[self.suplein_web_status],
+            "carrier": self.suplein_web_transportadora or None,
+            "tracking_number": self.suplein_web_numero_guia or None,
+            "delivered_at": _iso(entregado_at),
+        }
+
+    # ------------------------------------------------------------------
+    # Salida hacia Medusa: única vía para eventos de pedido
+    # ------------------------------------------------------------------
+    def _suplein_medusa_sincronizar_estado(self):
+        """Encola `order.status.updated` si cambió el estado, la transportadora, la guía o la fecha
+        de entrega de algún pedido **web** de `self`. Los pedidos manuales se descartan aquí con el
+        helper único, sin excepción. Corre como el usuario técnico y nunca bloquea la operación.
+
+        :returns: número de eventos encolados.
+        """
+        web_ids = self.filtered(lambda o: o.id and o._suplein_es_pedido_medusa()).ids
+        if not web_ids:
             return 0
-        Snapshot = self.env["suplein.medusa.customer.snapshot"]
-        Outbox = Snapshot._entorno_puente("suplein.medusa.outbox")
+        Outbox = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("suplein.medusa.outbox")
         if Outbox is None:
             return 0
-        datos = [(o.medusa_order_id, o.name) for o in web]
+        encolados = 0
         try:
             with self.env.cr.savepoint():
-                for medusa_id, nombre in datos:
-                    prefijo = "order:%s:%s:" % (medusa_id, estado)
-                    previos = Outbox.search_count([("dedupe_key", "=like", prefijo + "%")])
-                    Outbox._encolar(EVENT_TYPE_ESTADO_PEDIDO, "%s%s" % (prefijo, previos + 1), {
-                        "medusa_order_id": medusa_id, "odoo_order": nombre, "status": estado})
+                for order in Outbox.env["sale.order"].browse(web_ids):
+                    if order._suplein_medusa_encolar_si_cambio(Outbox):
+                        encolados += 1
         except Exception as exc:  # noqa: BLE001 - jamás bloquea confirmar/cancelar/entregar
             _logger.warning("Puente Medusa: no se pudo encolar el estado de pedido (%s).", type(exc).__name__)
             return 0
-        return len(datos)
+        return encolados
+
+    def _suplein_medusa_encolar_si_cambio(self, Outbox):
+        self.ensure_one()
+        payload = self._suplein_medusa_estado_payload()
+        prefijo = "order:%s:r" % self.medusa_order_id
+        anteriores = Outbox.search([("event_type", "=", EVENT_TYPE_ESTADO_PEDIDO),
+                                    ("dedupe_key", "=like", prefijo + "%")], order="id desc")
+        if anteriores:
+            ultimo = json.loads(anteriores[0].payload_json)
+            if all(ultimo.get(k) == payload[k] for k in CAMPOS_COMPARADOS):
+                return False
+        revision = len(anteriores) + 1
+        payload.update({"revision": revision, "updated_at": _iso(fields.Datetime.now())})
+        evento = Outbox._encolar(EVENT_TYPE_ESTADO_PEDIDO, "%s%s:%s" % (prefijo, revision, payload["status"]),
+                                 payload)
+        # Medusa solo necesita la última foto del pedido: las revisiones aún no enviadas caducan.
+        obsoletos = anteriores.filtered(lambda e: e.state in ("pendiente", "error") and e != evento)
+        if obsoletos:
+            obsoletos.write({"state": "descartado", "next_retry_at": False,
+                             "last_error": "Reemplazado por la revisión %s" % revision})
+        return True
+
+    @api.model
+    def _cron_suplein_estado_pedidos_web(self):
+        """Cuadre periódico: pedidos web abiertos cuyo estado cambió por una vía sin disparador
+        (p. ej. una reserva hecha por el planificador). Corre como el usuario técnico."""
+        Order = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("sale.order")
+        if Order is None:
+            return 0
+        abiertos = Order.search([("medusa_order_id", "!=", False), ("state", "=", "sale")])
+        abiertos = abiertos.filtered(lambda o: o.suplein_web_status != "entregado")
+        return abiertos._suplein_medusa_sincronizar_estado()
 
     # ------------------------------------------------------------------
     # Confirmación / cancelación
@@ -90,7 +187,7 @@ class SaleOrder(models.Model):
         # multiplicador Premium en esa misma orden. No escribe en la orden ni en sus líneas.
         self._suplein_premium_activar()
         res = super()._action_confirm()
-        self._suplein_medusa_notificar_estado("confirmed")
+        self._suplein_medusa_sincronizar_estado()
         return res
 
     def _suplein_premium_activar(self):
@@ -128,7 +225,7 @@ class SaleOrder(models.Model):
                 _logger.error("Puente Medusa: falta el usuario técnico; no se revirtió Suplein Premium.")
             else:
                 Activacion._revertir_por_ordenes(canceladas.ids)
-            canceladas._suplein_medusa_notificar_estado("cancelled")
+            canceladas._suplein_medusa_sincronizar_estado()
         return res
 
     # ------------------------------------------------------------------

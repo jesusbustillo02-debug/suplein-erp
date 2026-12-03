@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_picking_form_suplein_despacho" model="ir.ui.view">
+        <field name="name">stock.picking.form.suplein.despacho</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='button_validate'][1]" position="before">
+                <button name="action_suplein_marcar_entregado" type="object" string="Marcar entregado"
+                        class="oe_highlight" icon="fa-check-circle"
+                        invisible="state != 'done' or suplein_entregado or picking_type_code != 'outgoing'"
+                        confirm="¿Confirmas que el cliente ya recibió este despacho?"/>
+            </xpath>
+            <xpath expr="//field[@name='origin']" position="after">
+                <field name="suplein_transportadora" invisible="picking_type_code != 'outgoing'"
+                       placeholder="Servientrega, Coordinadora, Interrapidísimo, Domicilio Barranquilla…"/>
+                <field name="suplein_numero_guia" invisible="picking_type_code != 'outgoing'"/>
+                <field name="suplein_entregado" invisible="not suplein_entregado"/>
+                <field name="suplein_entregado_at" invisible="not suplein_entregado"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="vpicktree_suplein_despacho" model="ir.ui.view">
+        <field name="name">stock.picking.list.suplein.despacho</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.vpicktree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='origin']" position="after">
+                <field name="suplein_transportadora" optional="hide"/>
+                <field name="suplein_numero_guia" optional="hide"/>
+                <field name="suplein_entregado" optional="hide" string="Entregado"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_picking_internal_search_suplein_despacho" model="ir.ui.view">
+        <field name="name">stock.picking.search.suplein.despacho</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_internal_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <field name="suplein_numero_guia"/>
+                <filter string="Despachados sin entregar" name="filter_suplein_por_entregar"
+                        domain="[('picking_type_code', '=', 'outgoing'), ('state', '=', 'done'), ('suplein_entregado', '=', False)]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

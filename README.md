@@ -229,9 +229,9 @@ docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_vencimientos
 docker compose restart odoo
 ```
 
-### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 4)
+### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 5)
 
-Integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). La **Fase 1** deja listos la autenticación, la bandeja de entrada y la cola de salida; la **Fase 2** agrega SKU único, publicación web y la sincronización incremental de stock y precio base; la **Fase 3** agrega el alta y enlace de clientes desde Medusa, el ciclo de vida de Suplein Premium y la publicación del estado Premium y del saldo de puntos; la **Fase 4** recibe los pedidos web y los crea y confirma en Odoo, sin que los pedidos manuales salgan jamás hacia Medusa. Aún no procesa canjes de puntos desde Medusa, y nunca modifica `sale.order` / `sale.order.line` históricos, `stock.quant` ni el libro `suplein.puntos.movimiento`.
+Integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). La **Fase 1** deja listos la autenticación, la bandeja de entrada y la cola de salida; la **Fase 2** agrega SKU único, publicación web y la sincronización incremental de stock y precio base; la **Fase 3** agrega el alta y enlace de clientes desde Medusa, el ciclo de vida de Suplein Premium y la publicación del estado Premium y del saldo de puntos; la **Fase 4** recibe los pedidos web y los crea y confirma en Odoo, sin que los pedidos manuales salgan jamás hacia Medusa; la **Fase 5** agrega transportadora, guía, confirmación de entrega y el estado de seguimiento web. Aún no procesa canjes de puntos desde Medusa, y nunca modifica `sale.order` / `sale.order.line` históricos, `stock.quant` ni el libro `suplein.puntos.movimiento`.
 
 - **Usuario y grupo técnicos**: grupo `Medusa Bridge Integration` y usuario interno `medusa_bridge_integration` **sin contraseña ni correo** (no puede iniciar sesión ni recibir invitaciones; no asignarle contraseña). El endpoint y el cron trabajan con `with_user(<usuario técnico>)`, nunca con `sudo()`. El grupo solo puede leer, crear y actualizar los dos modelos del puente (nunca borrar). Los administradores (`base.group_system`) tienen **solo lectura** para auditoría; portal, público y ventas no tienen acceso.
 - **Firma HMAC-SHA256** (`bridge_security.py`, igual en ambas direcciones):
@@ -305,11 +305,31 @@ Versión `18.0.1.4.0`; ahora depende también de `sale_stock`, `sale_management`
   7. Se encola el nuevo disponible de los SKUs publicables en `BQ/Existencias` (las reservas lo reducen) y el estado `confirmed` del pedido.
 - **IVA sin duplicar**: los productos del catálogo tienen «19% IVA» **excluido del precio**; aplicado tal cual sumaría el 19 % encima de lo cobrado. En cada línea web, un impuesto con precio incluido se conserva y uno excluido se reemplaza por su **gemelo con precio incluido** (mismo tipo e importe) si existe en la compañía. Si no existe, como hoy, la línea queda **sin recargo**. Para desglosar el IVA dentro del precio basta crear en Contabilidad un «19% IVA» con *Precio incluido* (puede duplicarse del actual); el puente lo usará automáticamente.
 - **Regla de oro (pedidos manuales jamás salen hacia Medusa)**:
-  - Un único helper, `sale.order._suplein_es_pedido_medusa()` (`bool(medusa_order_id)`), filtra en `_suplein_medusa_notificar_estado`, la única vía de salida de pedidos. Encola `order.status.updated` `{"medusa_order_id", "odoo_order", "status"}` con `dedupe_key = order:<id>:<estado>:<n>` para `confirmed`, `cancelled` y `shipped` (entrega completa), siempre como usuario técnico y sin bloquear la operación.
+  - Un único helper, `sale.order._suplein_es_pedido_medusa()` (`bool(medusa_order_id)`), filtra en la única vía de salida de pedidos (desde la Fase 5, `_suplein_medusa_sincronizar_estado`; ver abajo el formato de `order.status.updated`), siempre como usuario técnico y sin bloquear la operación.
   - La cola de salida rechaza cualquier evento `order.*` sin `medusa_order_id`.
   - Reglas de registro: el usuario técnico solo puede leer, crear y escribir pedidos y líneas con `medusa_order_id` (las órdenes manuales le son invisibles), y solo crear o modificar entregas y movimientos de pedidos web.
   - Probado: crear, confirmar, entregar y cancelar una orden manual no genera ningún evento de pedido.
 - **Permisos nuevos del grupo técnico** (mínimos para confirmar como él, sin `sudo()`): `sale.order` y `sale.order.line` (leer, crear, escribir; nunca borrar; solo pedidos web), `stock.picking` y `stock.move` (escritura solo de pedidos web), solo lectura de reglas de abastecimiento, puntos de reorden, tipos de paquete, empaques, impuestos, grupos de impuestos y opciones de venta, `suplein.puntos.movimiento` (leer y crear; los ajustes siguen reservados a gerentes) y `suplein.reventa.seguimiento` (leer, crear, escribir). Sigue sin poder crear ni modificar `stock.quant`, borrar pedidos ni pertenecer a grupos de Ventas, Inventario o Administración.
+
+#### Fase 5: despacho, guía, confirmación de entrega y estado de seguimiento web
+
+Versión `18.0.1.5.0`. No agrega columnas a `sale_order` (el estado web se calcula sin almacenarse) y nunca toca `stock.quant`, movimientos ni ventas.
+
+- **Despacho en `stock.picking`** (formulario de la entrega, junto a *Documento origen*, solo en salidas; columnas opcionales en la lista; búsqueda por guía y filtro *Despachados sin entregar*):
+  - `suplein_transportadora` (Servientrega, Coordinadora, Interrapidísimo, Domicilio Barranquilla…) y `suplein_numero_guia`: máximo 64 caracteres; los espacios sobrantes y los saltos de línea se normalizan, y un valor vacío queda en blanco. Con historial en el chatter.
+  - `suplein_entregado` y `suplein_entregado_at` (`copy=False`, solo lectura).
+  - Botón **Marcar entregado** (con confirmación): visible solo en salidas validadas (`done`) que aún no están entregadas. Registra `suplein_entregado = True` y la fecha/hora. No toca cantidades ni `stock.quant` (probado). Si la salida no está validada o es una recepción, da error; pulsarlo otra vez no hace nada. Lo usan quienes pueden editar entregas (Inventario o Ventas); el portal no.
+- **Estado de seguimiento `sale.order.suplein_web_status`** (calculado, no almacenado; pestaña *Tienda web (Medusa)* junto con la transportadora y la guía del último despacho que las tenga). Solo cuentan las salidas no canceladas:
+  - `recibido`: borrador o presupuesto enviado.
+  - `confirmado`: confirmada, sin reserva.
+  - `preparando`: alguna salida reservada (`assigned`) o un despacho parcial.
+  - `despachado`: todas las salidas validadas.
+  - `entregado`: todas validadas y marcadas como entregadas.
+  - `cancelado`.
+- **`order.status.updated`** (sustituye los eventos de la Fase 4; solo pedidos con `medusa_order_id`): `sale.order._suplein_medusa_sincronizar_estado()` es la **única vía** de salida de pedidos. Primero filtra con `_suplein_es_pedido_medusa()` y después, como usuario técnico, compara con el último evento encolado del pedido: solo encola si cambió `status`, `carrier`, `tracking_number` o `delivered_at`. Payload, sin datos del cliente:
+  `{"medusa_order_id", "odoo_order", "status": "received|confirmed|preparing|shipped|delivered|cancelled", "carrier": "…"|null, "tracking_number": "…"|null, "delivered_at": "AAAA-MM-DDTHH:MM:SSZ"|null, "updated_at": "…Z", "revision": n}`.
+  `dedupe_key = order:<medusa_order_id>:r<revisión>:<status>`; las revisiones anteriores aún no enviadas quedan *descartadas*, porque Medusa solo necesita la última foto. Disparadores: confirmar o cancelar la orden, reservar o liberar (`stock.move._action_assign`, `do_unreserve`), validar la salida, cargar o corregir transportadora o guía y **Marcar entregado**. Además, el cron *SUPLEIN: estado de seguimiento de pedidos web hacia Medusa* (cada 30 min) revisa los pedidos web abiertos por si alguna reserva ocurrió sin disparador. Nunca bloquea la operación de bodega o ventas.
+- **Aislamiento probado**: cargar guía, validar y marcar como entregado un pedido manual no encola ningún evento `order.*`. El usuario técnico tampoco puede escribir en entregas de pedidos manuales (regla de registro de la Fase 4).
 
 ```powershell
 docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_medusa_bridge --test-enable --test-tags /suplein_medusa_bridge --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'

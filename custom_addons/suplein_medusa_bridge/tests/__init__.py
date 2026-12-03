@@ -10,3 +10,4 @@ from . import test_customer_upsert
 from . import test_premium
 from . import test_customer_access
 from . import test_orders
+from . import test_despacho

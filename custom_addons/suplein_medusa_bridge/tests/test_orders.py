@@ -120,10 +120,15 @@ class TestOrdersEndpoint(HttpCase):
         self.assertEqual(order.partner_id.suplein_puntos_saldo, 11000)
 
         # Salidas: estado del pedido web, stock de los SKUs y saldo del cliente.
+        # Hay stock en BQ: al confirmar ya queda reservado, así que el primer estado es «preparing».
         estado = self.Outbox.search([("event_type", "=", "order.status.updated"),
-                                     ("dedupe_key", "=", "order:order_TEST_1:confirmed:1")])
-        self.assertEqual(json.loads(estado.payload_json),
-                         {"medusa_order_id": "order_TEST_1", "odoo_order": order.name, "status": "confirmed"})
+                                     ("dedupe_key", "=like", "order:order_TEST_1:r%")])
+        self.assertEqual(estado.dedupe_key, "order:order_TEST_1:r1:preparing")
+        payload = json.loads(estado.payload_json)
+        self.assertTrue(payload.pop("updated_at"))
+        self.assertEqual(payload, {"medusa_order_id": "order_TEST_1", "odoo_order": order.name,
+                                   "status": "preparing", "carrier": None, "tracking_number": None,
+                                   "delivered_at": None, "revision": 1})
         for sku in ("TEST-BR-ORD-A", "TEST-BR-ORD-B"):
             foto = self.env["suplein.medusa.catalog.snapshot"].search([("sku", "=", sku)])
             self.assertTrue(foto.last_outbox_id, sku)
@@ -274,7 +279,7 @@ class TestAislamientoPedidosManuales(TransactionCase):
         order2 = self._orden(user=self.vendedor)
         order2.action_confirm()
         order2._action_cancel()
-        self.assertEqual(order._suplein_medusa_notificar_estado("confirmed"), 0)
+        self.assertEqual(order._suplein_medusa_sincronizar_estado(), 0)
         self.assertEqual(self._eventos_pedido(), antes, "Ningún evento de pedido para órdenes manuales")
         # El cliente sí está enlazado: sus puntos se publican, pero nunca la orden.
         self.assertFalse(self.Outbox.search([("payload_json", "ilike", order.name)]))
@@ -288,9 +293,9 @@ class TestAislamientoPedidosManuales(TransactionCase):
         web2.action_confirm()
         web2._action_cancel()
         claves = set(self._eventos_pedido().mapped("dedupe_key"))
-        self.assertTrue({"order:order_TEST_WEB_EST:confirmed:1", "order:order_TEST_WEB_EST:shipped:1",
-                         "order:order_TEST_WEB_CAN:confirmed:1", "order:order_TEST_WEB_CAN:cancelled:1"} <= claves)
-        ev = self.Outbox.search([("dedupe_key", "=", "order:order_TEST_WEB_EST:shipped:1")])
+        self.assertTrue({"order:order_TEST_WEB_EST:r1:preparing", "order:order_TEST_WEB_EST:r2:shipped",
+                         "order:order_TEST_WEB_CAN:r1:preparing", "order:order_TEST_WEB_CAN:r2:cancelled"} <= claves)
+        ev = self.Outbox.search([("dedupe_key", "=", "order:order_TEST_WEB_EST:r2:shipped")])
         self.assertEqual(ev.create_uid, self.bridge_user)
 
     def test_la_cola_rechaza_eventos_de_pedido_sin_id_de_medusa(self):
