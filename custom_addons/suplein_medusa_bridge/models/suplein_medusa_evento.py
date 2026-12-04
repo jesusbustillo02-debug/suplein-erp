@@ -172,7 +172,9 @@ class SupleinMedusaEvento(models.Model):
         Contacto ambiguo -> RevisionManual (no se crea la orden); SKU inexistente, total distinto o
         cualquier otro fallo -> error. En ambos casos el savepoint del evento revierte todo."""
         pedido = normalizar_pedido(data)
-        Order = self.env["sale.order"]
+        # El vendedor (Administrador) y el responsable de reventa no son el usuario técnico: sin
+        # avisos de «te asignaron», que además exigirían un correo de remitente que el puente no tiene.
+        Order = self.env["sale.order"].with_context(mail_auto_subscribe_no_notify=True)
         existente = Order.search([("medusa_order_id", "=", pedido["medusa_order_id"])], limit=1)
         if existente:
             resultado = existente._suplein_medusa_reentrega(pedido)

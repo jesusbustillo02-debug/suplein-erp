@@ -59,6 +59,12 @@ def _texto_opcional(valor, campo, limite):
     return valor
 
 
+def total_productos(pedido):
+    """Lo que debe sumar la orden de Odoo: lo cobrado en Medusa menos el domicilio, que no se
+    registra como línea de venta. Ya incluye cupones y el descuento por puntos."""
+    return pedido["total"] - pedido["shipping_total"]
+
+
 def normalizar_pedido(data):
     """Valida el cuerpo completo del webhook y devuelve el pedido normalizado."""
     if not isinstance(data, dict) or data.get("event_type") != EVENT_TYPE_ORDER_CREATED:

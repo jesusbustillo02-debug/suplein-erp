@@ -185,7 +185,8 @@ class TestPuntosCheckoutHttp(HttpCase):
         res = self._crear("pts-evt-ok", self._pedido("order_TEST_PTS_OK", 30000, 18000, cart_id="cart_TEST_ORD"))
         self.assertEqual(res.status_code, 200, res.text)
         order = self._orden("order_TEST_PTS_OK")
-        self.assertEqual((order.state, order.amount_total), ("sale", 184000))
+        self.assertEqual((order.state, order.amount_total), ("sale", 172000), "Sin domicilio")
+        self.assertEqual(order.user_id, self.env.ref("base.user_admin"))
         descuento = self.env.ref("suplein_puntos.product_suplein_puntos_descuento")
         linea = order.order_line.filtered(lambda l: l.product_id == descuento)
         self.assertEqual((linea.price_total, bool(linea.tax_id)), (-18000, False))
@@ -215,7 +216,7 @@ class TestPuntosCheckoutHttp(HttpCase):
         res = self._crear("pts-evt-pend", pedido)
         self.assertEqual(res.status_code, 200, res.text)
         order = self._orden("order_TEST_PTS_PEND")
-        self.assertEqual((order.state, order.medusa_payment_status, order.amount_total), ("draft", "pending", 184000))
+        self.assertEqual((order.state, order.medusa_payment_status, order.amount_total), ("draft", "pending", 172000))
         movs = self.Mov.search([("sale_order_id", "=", order.id)])
         self.assertEqual(movs.mapped("tipo"), ["redencion"], "Canje aplicado; sin puntos de compra aún")
         self.env.invalidate_all()
@@ -253,7 +254,7 @@ class TestPuntosCheckoutHttp(HttpCase):
     def test_canje_sin_reserva_valido(self):
         res = self._crear("pts-evt-sinres", self._pedido("order_TEST_PTS_SR", 20000, 12000))
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(self._orden("order_TEST_PTS_SR").amount_total, 190000)
+        self.assertEqual(self._orden("order_TEST_PTS_SR").amount_total, 178000)
 
     def test_modo_estricto_revision_sin_pedido_ni_recorte(self):
         self._cliente_con_saldo("cus_TEST_PTS_POCO", 1000)

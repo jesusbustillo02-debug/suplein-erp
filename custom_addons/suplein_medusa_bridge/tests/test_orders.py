@@ -43,6 +43,7 @@ def _setup_catalogo(cls):
     cls.bridge_user = cls.env.ref("suplein_medusa_bridge.user_medusa_bridge")
     cls.envio = cls.env.ref("suplein_medusa_bridge.product_suplein_envio")
     cls.team_web = cls.env.ref("suplein_medusa_bridge.crm_team_web")
+    cls.admin = cls.env.ref("base.user_admin")
 
 
 @tagged("post_install", "-at_install")
@@ -97,20 +98,24 @@ class TestOrdersEndpoint(HttpCase):
         self.assertEqual(len(order), 1)
         self.assertEqual(order.state, "sale")
         self.assertEqual((order.warehouse_id, order.team_id), (self.wh_bq, self.team_web))
+        self.assertEqual(order.user_id, self.admin, "Vendedor: Administrador")
         self.assertEqual((order.medusa_display_id, order.medusa_coupon_code, order.medusa_payment_ref,
                           order.client_order_ref), ("1001", "BIENVENIDO10", "BOLD-TEST-0001", "Web #1001"))
         self.assertEqual(order.create_uid, self.bridge_user, "La crea el usuario técnico, sin sudo")
         self.assertEqual(order.partner_id.medusa_customer_id, "cus_TEST_ORD_1")
 
-        # Precio final cobrado, sin 19 % encima: el total de Odoo es exactamente lo cobrado.
-        self.assertEqual(order.amount_total, 237000)
+        # Precio final cobrado, sin 19 % encima y sin domicilio: 237.000 cobrados - 12.000 de envío.
+        self.assertEqual(order.amount_total, 225000)
         self.assertEqual(order.amount_tax, 0)
         linea_a = order.order_line.filtered(lambda l: l.product_id == self.prod_a)
         self.assertEqual((linea_a.product_uom_qty, linea_a.price_unit, linea_a.discount), (2, 90000, 0))
         self.assertFalse(linea_a.tax_id, "Sin gemelo con IVA incluido: línea sin recargo")
-        envio = order.order_line.filtered(lambda l: l.product_id == self.envio)
-        self.assertEqual((envio.price_unit, envio.price_total), (12000, 12000))
-        self.assertFalse(envio.tax_id)
+        self.assertFalse(order.order_line.filtered(lambda l: l.product_id.default_code == "SUPLEIN-ENVIO"))
+        self.assertEqual(order.order_line.product_id, self.prod_a | self.prod_b)
+        nota = order.message_ids.filtered(lambda m: "Domicilio cobrado en Medusa" in (m.body or ""))
+        self.assertEqual(len(nota), 1, "El envío queda solo como nota informativa en el chatter")
+        self.assertIn("$12.000", nota.body)
+        self.assertIn("$237.000", nota.body)
 
         # Entrega en BQ, puntos sin el envío (225.000 -> 22 bloques x 500) y reventa.
         self.assertTrue(order.picking_ids)
@@ -149,6 +154,52 @@ class TestOrdersEndpoint(HttpCase):
         self.assertTrue(all(s.partner_id == order.partner_id.commercial_partner_id for s in segs))
         self.assertIn("reventa: 2", evento.resultado)
 
+    def test_vendedor_admin_y_sin_linea_de_domicilio(self):
+        """Vendedor = Administrador (visible en «Mis pedidos»); sin línea SUPLEIN-ENVIO; el total de
+        Odoo cuadra exacto con `total - shipping_total`; equipo Web, puntos y reventa intactos."""
+        res = self._post("ord-evt-vend", self._pedido("order_TEST_VEND", envio=15000))
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self._orden("order_TEST_VEND")
+        self.assertEqual((order.user_id, order.team_id, order.create_uid),
+                         (self.admin, self.team_web, self.bridge_user))
+        self.assertNotIn("SUPLEIN-ENVIO", order.order_line.product_id.mapped("default_code"))
+        self.assertEqual(order.amount_total, 240000 - 15000)
+        # Filtro por defecto de Ventas para el Administrador: «Mis pedidos» (user_id = uid).
+        self.assertIn(order, self.Order.with_user(self.admin).search([("user_id", "=", self.admin.id)]))
+        # Puntos sobre productos (225.000 -> 11.000) y reventa con el Administrador como responsable.
+        compra = self.env["suplein.puntos.movimiento"].search([("sale_order_id", "=", order.id)])
+        self.assertEqual((compra.monto_cop, compra.puntos), (225000, 11000))
+        segs = self._seguimientos(order)
+        self.assertEqual(len(segs), 2)
+        self.assertEqual(segs.user_id, self.admin)
+
+    def test_pedido_sin_domicilio_no_deja_nota(self):
+        res = self._post("ord-evt-sinenv", self._pedido("order_TEST_SINENV", envio=0))
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self._orden("order_TEST_SINENV")
+        self.assertEqual((order.amount_total, order.user_id), (225000, self.admin))
+        self.assertFalse(order.message_ids.filtered(lambda m: "Domicilio cobrado" in (m.body or "")))
+
+    def test_total_sin_domicilio_debe_cuadrar_exacto(self):
+        """La validación es exacta contra `total - shipping_total`: si se comparara contra el total
+        con domicilio, la orden (que ya no lleva línea de envío) descuadraría y no se crearía."""
+        pedido = self._pedido("order_TEST_DESCUADRE")
+        with patch("odoo.addons.suplein_medusa_bridge.models.sale_order.total_productos",
+                   side_effect=lambda p: p["total"]):
+            res = self._post("ord-evt-descuadre", pedido)
+        self.assertEqual(res.status_code, 500, "Comparar contra el total CON envío debe fallar")
+        self.assertEqual(self._evento("ord-evt-descuadre").state, "error")
+        self.assertFalse(self._orden("order_TEST_DESCUADRE"))
+        self.assertEqual(self._post("ord-evt-descuadre-2", pedido).status_code, 200)
+        self.assertEqual(self._orden("order_TEST_DESCUADRE").amount_total, 225000)
+
+    def test_vendedor_ausente_no_bloquea_el_pedido(self):
+        with patch("odoo.addons.suplein_medusa_bridge.models.sale_order.VENDEDOR_WEB_XMLID",
+                   "suplein_medusa_bridge.no_existe_vendedor"):
+            res = self._post("ord-evt-sinvend", self._pedido("order_TEST_SINVEND"))
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(self._orden("order_TEST_SINVEND").user_id, self.bridge_user)
+
     def _seguimientos(self, order):
         return self.env["suplein.reventa.seguimiento"].search([("sale_order_id", "=", order.id)])
 
@@ -158,7 +209,8 @@ class TestOrdersEndpoint(HttpCase):
         self.assertEqual((res.status_code, res.json()["status"]), (200, "procesado"), res.text)
         order = self._orden("order_TEST_PEND")
         self.assertEqual((order.state, order.medusa_payment_status), ("draft", "pending"))
-        self.assertEqual(order.amount_total, 237000, "Cliente, líneas y total validados igual que siempre")
+        self.assertEqual(order.amount_total, 225000, "Cliente, líneas y total (sin domicilio) validados")
+        self.assertEqual(order.user_id, self.admin)
         self.assertEqual(order.create_uid, self.bridge_user)
         self.assertFalse(order.picking_ids, "Sin entrega ni reserva de stock hasta confirmar el pago")
         self.assertFalse(self.env["suplein.puntos.movimiento"].search([("sale_order_id", "=", order.id)]))
@@ -174,13 +226,16 @@ class TestOrdersEndpoint(HttpCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual((order.state, self._orden("order_TEST_PEND")), ("draft", order))
 
-        # Total distinto al de la cotización: revisión, no se confirma.
-        res = self._post("ord-evt-pend-3", self._pedido("order_TEST_PEND", payment_status="captured", envio=0))
+        # Total de productos distinto al de la cotización: revisión, no se confirma.
+        res = self._post("ord-evt-pend-3", self._pedido(
+            "order_TEST_PEND", payment_status="captured",
+            items=[{"sku": "TEST-BR-ORD-A", "quantity": 2, "unit_price": 90000}]))
         self.assertEqual(res.status_code, 409)
         self.assertEqual(order.state, "draft")
 
-        # Pago capturado: confirma la MISMA orden y la registra en reventa.
-        res = self._post("ord-evt-pend-4", self._pedido("order_TEST_PEND", payment_status="captured"))
+        # Pago capturado con otro domicilio (no hace parte de la venta): confirma la MISMA orden
+        # y la registra en reventa.
+        res = self._post("ord-evt-pend-4", self._pedido("order_TEST_PEND", payment_status="captured", envio=8000))
         self.assertEqual((res.status_code, res.json()["status"]), (200, "procesado"), res.text)
         self.assertEqual(self._orden("order_TEST_PEND"), order)
         self.assertEqual((order.state, order.medusa_payment_status), ("sale", "captured"))

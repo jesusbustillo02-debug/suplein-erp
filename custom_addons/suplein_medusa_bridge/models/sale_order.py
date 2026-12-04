@@ -16,17 +16,22 @@ from odoo.exceptions import UserError
 from odoo.tools import float_compare
 from odoo.tools.sql import index_exists
 
-from ..order_payload import PAGO_CAPTURADO, PAGO_PENDIENTE, TOLERANCIA_COP
+from ..order_payload import PAGO_CAPTURADO, PAGO_PENDIENTE, TOLERANCIA_COP, total_productos
 from .suplein_medusa_evento import RevisionManual
 from .suplein_premium_activacion import SKU_PREMIUM
 
 _logger = logging.getLogger(__name__)
 
+
+def formato_cop(valor):
+    """12000 -> «$12.000» (separador de miles colombiano)."""
+    return "$" + "{:,.0f}".format(valor).replace(",", ".")
+
 MEDUSA_ORDER_UNIQUE_INDEX = "suplein_sale_order_medusa_order_id_uniq"
 EVENT_TYPE_ESTADO_PEDIDO = "order.status.updated"
-SKU_ENVIO = "SUPLEIN-ENVIO"
-ENVIO_XMLID = "suplein_medusa_bridge.product_suplein_envio"
 TEAM_WEB_XMLID = "suplein_medusa_bridge.crm_team_web"
+# Vendedor de los pedidos web: así aparecen con el filtro por defecto «Mis pedidos» de Ventas.
+VENDEDOR_WEB_XMLID = "base.user_admin"
 ESTADOS_WEB = [("recibido", "Recibido"), ("confirmado", "Confirmado"), ("preparando", "Preparando"),
                ("despachado", "Despachado"), ("entregado", "Entregado"), ("cancelado", "Cancelado")]
 # Estado de la casilla de seguimiento -> valor de `status` en `order.status.updated`.
@@ -395,7 +400,7 @@ class SaleOrder(models.Model):
             if self.state == "cancel":
                 raise RevisionManual("Pago capturado en Medusa para %s, que ya estaba cancelada en Odoo; "
                                      "revisar manualmente." % self.name)
-            if float_compare(abs(self.amount_total - pedido["total"]), TOLERANCIA_COP,
+            if float_compare(abs(self.amount_total - total_productos(pedido)), TOLERANCIA_COP,
                              precision_rounding=self.currency_id.rounding) > 0:
                 raise RevisionManual("Pago capturado para %s por un total distinto al de la cotización; "
                                      "no se confirma." % self.name)
@@ -408,6 +413,18 @@ class SaleOrder(models.Model):
         return "Pedido ya registrado (%s, %s; reventa: %s); no se duplica" % (self.name, estado, reventa)
 
     @api.model
+    def _suplein_medusa_vendedor_web(self):
+        """Vendedor de los pedidos web: el Administrador (`base.user_admin`). Solo lee `res.users`
+        (derecho normal de un usuario interno), sin sudo. Si no existe, está archivado o es de
+        portal, el pedido no se bloquea: queda con el usuario técnico y se avisa en el log."""
+        vendedor = self.env.ref(VENDEDOR_WEB_XMLID, raise_if_not_found=False)
+        if not vendedor or not vendedor.active or vendedor.share:
+            _logger.warning("Vendedor web %s no disponible; el pedido queda con el usuario técnico.",
+                            VENDEDOR_WEB_XMLID)
+            return self.env.user
+        return vendedor
+
+    @api.model
     def _suplein_medusa_crear_pedido(self, pedido, partner):
         """Crea la orden de un pedido web ya validado y la confirma si el pago está capturado; si
         está pendiente la deja en cotización. Todo o nada: cualquier problema lanza ErrorPedido y la
@@ -416,28 +433,27 @@ class SaleOrder(models.Model):
         warehouse = self.env["stock.warehouse"].search(
             [("code", "=", "BQ"), ("company_id", "=", company.id)], limit=1)
         team = self.env.ref(TEAM_WEB_XMLID, raise_if_not_found=False)
-        envio = self.env.ref(ENVIO_XMLID, raise_if_not_found=False)
-        if not warehouse or not team or not envio:
-            raise ErrorPedido("Falta la bodega BQ, el equipo Web o el producto SUPLEIN-ENVIO.")
+        if not warehouse or not team:
+            raise ErrorPedido("Falta la bodega BQ o el equipo Web.")
+        vendedor = self._suplein_medusa_vendedor_web()
 
         productos = self._suplein_medusa_productos(pedido["items"])
         faltantes = sorted({item["sku"] for item in pedido["items"]} - set(productos))
         if faltantes:
             raise ErrorPedido("SKU inexistente o no vendible: %s" % ", ".join(faltantes[:10]))
 
+        # Solo productos (y, más abajo, el descuento por puntos): el domicilio no es venta de
+        # SUPLEIN y queda únicamente como nota informativa en el chatter.
         lineas = self._suplein_medusa_vals_lineas(pedido["items"], productos)
-        if pedido["shipping_total"] > 0:
-            lineas.append(Command.create({
-                "product_id": envio.id, "product_uom_qty": 1, "price_unit": pedido["shipping_total"],
-                "discount": 0.0, "tax_id": [Command.clear()],
-            }))
 
         display = pedido["display_id"]
-        order = self.create({
+        # Sin aviso de «te asignaron» al vendedor: queda como seguidor, sin correo.
+        order = self.with_context(mail_auto_subscribe_no_notify=True).create({
             "partner_id": partner.id,
             "company_id": company.id,
             "warehouse_id": warehouse.id,
             "team_id": team.id,
+            "user_id": vendedor.id,
             "medusa_order_id": pedido["medusa_order_id"],
             "medusa_display_id": display or False,
             "medusa_coupon_code": pedido["coupon_code"] or False,
@@ -449,10 +465,17 @@ class SaleOrder(models.Model):
         })
         if pedido.get("points_redeemed"):
             order._suplein_medusa_canjear_estricto(pedido)
-        if float_compare(abs(order.amount_total - pedido["total"]), TOLERANCIA_COP,
+        esperado = total_productos(pedido)
+        if float_compare(abs(order.amount_total - esperado), TOLERANCIA_COP,
                          precision_rounding=order.currency_id.rounding) > 0:
             raise ErrorPedido(_("El total de la orden (%(odoo)s) no coincide con lo cobrado en Medusa "
-                                "(%(medusa)s).", odoo=order.amount_total, medusa=pedido["total"]))
+                                "sin domicilio (%(medusa)s).", odoo=order.amount_total, medusa=esperado))
+        if pedido["shipping_total"] > 0:
+            # Nota interna (sin notificar a nadie): el usuario técnico no tiene correo de remitente.
+            order._message_log(body=_(
+                "Domicilio cobrado en Medusa: %(envio)s COP (informativo; no hace parte del total de "
+                "esta venta). Total cobrado en la web: %(total)s COP.",
+                envio=formato_cop(pedido["shipping_total"]), total=formato_cop(pedido["total"])))
         if pedido["payment_status"] == PAGO_PENDIENTE:
             # Queda en cotización: sin entrega, sin puntos de compra ni Premium hasta el pago. El
             # canje (si lo hay) ya quedó aplicado a esta cotización: si el pago no llega, cancelarla
