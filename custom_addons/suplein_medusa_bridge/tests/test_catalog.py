@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Fase 2: SKU único, flag de publicación web, stock solo de BQ/Existencias y outbox incremental.
+"""Fase 2: SKU único, flag de publicación web, stock total de todas las bodegas internas y outbox incremental.
 
 Todo se ejecuta dentro de la transacción del test (rollback): los productos, cantidades y movimientos
 son de prueba y nunca quedan en la base.
@@ -154,25 +154,45 @@ class TestSkuYPublicacion(CatalogoCommon):
 
 
 @tagged("post_install", "-at_install")
-class TestStockBQ(CatalogoCommon):
+class TestStockTodasLasBodegas(CatalogoCommon):
 
-    def test_ubicacion_es_bq_existencias(self):
-        self.assertEqual(self.Snapshot._ubicacion_bq(self.company), self.bq)
-        self.assertNotEqual(self.bq, self.rm)
-        self.assertFalse(self.rm._child_of(self.bq), "RM nunca debe colgar de BQ")
+    def test_ubicaciones_internas_de_bodegas_activas(self):
+        ubicaciones = self.Snapshot._ubicaciones_stock_web(self.company)
+        self.assertIn(self.bq, ubicaciones)
+        self.assertIn(self.rm, ubicaciones)
+        self.assertEqual(set(ubicaciones.mapped("usage")), {"internal"})
+        self.assertNotIn(self.env.ref("stock.stock_location_customers"), ubicaciones)
+        self.assertNotIn(self.env.ref("stock.stock_location_suppliers"), ubicaciones)
+        inactiva = self.env["stock.warehouse"].create({"name": "Bodega test archivada", "code": "TZA"})
+        self.assertIn(inactiva.lot_stock_id, self.Snapshot._ubicaciones_stock_web(self.company))
+        inactiva.active = False
+        self.assertNotIn(inactiva.lot_stock_id.id, self.Snapshot._ubicaciones_stock_web(self.company).ids)
 
-    def test_solo_cuenta_bq_nunca_rm(self):
+    def test_suma_todas_las_ubicaciones_internas(self):
         p = self._producto("TEST-BR-STOCK")
         self._stock(p, self.bq, 10)
         self._stock(p, self.rm, 7)
-        self.assertEqual(self._disponible(p), 10)
-        # Un contexto heredado (bodega RM, lot_id=False...) nunca cambia la lectura de BQ completo.
+        estante = self.env["stock.location"].create({"name": "Estante test", "usage": "internal",
+                                                     "location_id": self.bq.id})
+        self._stock(p, estante, 2)
+        self.assertEqual(self._disponible(p), 19)
+        # Un contexto heredado (bodega RM, lot_id=False...) nunca reduce el alcance.
         contaminado = self.Snapshot.env["product.product"].with_context(
             warehouse_id=self.wh_rm.id, location=self.rm.id, lot_id=False, owner_id=False).browse(p.id)
-        self.assertEqual(self.Snapshot._calcular_disponible_web(contaminado)[p.id], 10)
+        self.assertEqual(self.Snapshot._calcular_disponible_web(contaminado)[p.id], 19)
         solo_rm = self._producto("TEST-BR-SOLO-RM")
         self._stock(solo_rm, self.rm, 25)
-        self.assertEqual(self._disponible(solo_rm), 0)
+        self.assertEqual(self._disponible(solo_rm), 25)
+        sin_stock = self._producto("TEST-BR-SIN-STOCK")
+        self.assertEqual(self._disponible(sin_stock), 0)
+
+    def test_reservas_en_cualquier_bodega_reducen_y_nunca_negativo(self):
+        p = self._producto("TEST-BR-RES-RM")
+        self._stock(p, self.rm, 3)
+        self._stock(p, self.bq, -5)  # quant negativo (sobreventa): el total nunca baja de 0
+        self.assertEqual(self._disponible(p), 0)
+        self._stock(p, self.bq, 9)
+        self.assertEqual(self._disponible(p), 7)
 
     def test_stock_de_seguridad_y_nunca_negativo(self):
         p = self._producto("TEST-BR-SEG")
@@ -231,8 +251,8 @@ class TestSnapshotIncremental(CatalogoCommon):
         self.assertEqual(len(ev1), 1)
         self.assertEqual(ev1.dedupe_key, "catalog:TEST-BR-SNAP:r1:s10:p50000:pub")
         self.assertEqual(json.loads(ev1.payload_json), {
-            "sku": "TEST-BR-SNAP", "publish": True, "available": 10, "price": 50000,
-            "currency": "COP", "location": self.bq.complete_name, "revision": 1})
+            "sku": "TEST-BR-SNAP", "publish": True, "available": 10, "price": 50000, "price_cop": 50000,
+            "currency": "COP", "location": "all_internal", "revision": 1})
         foto = self._foto("TEST-BR-SNAP")
         self.assertEqual((foto.stock_publicado, foto.precio_publicado, foto.revision, foto.publicado),
                          (10, 50000, 1, True))
@@ -241,8 +261,9 @@ class TestSnapshotIncremental(CatalogoCommon):
         self.assertEqual(self._sync(p)["encolados"], 0)
         self.assertEqual(len(self._eventos("TEST-BR-SNAP")), 1)
 
-        # Movimiento en RM: no cambia lo publicado.
-        self._stock(p, self.rm, 40)
+        # Traslado BQ -> RM: el total no cambia, no se encola nada.
+        self._stock(p, self.bq, -4)
+        self._stock(p, self.rm, 4)
         self.assertEqual(self._sync(p)["encolados"], 0)
 
         # Cambio de precio base: encola y deja obsoleta la revisión anterior aún pendiente.
@@ -322,15 +343,48 @@ class TestSnapshotIncremental(CatalogoCommon):
         self.assertEqual(json.loads(ev.payload_json)["available"], 12)
         self.assertEqual(ev.create_uid, self.bridge_user, "Se encola como el usuario técnico, no el bodeguero")
 
-        # Recepción en RM: no afecta BQ, no encola.
+        # Recepción en RM: también suma al disponible web total.
         _validar(self.wh_rm.in_type_id, proveedor, self.rm, 30)
-        self.assertEqual(len(self._eventos("TEST-BR-PICK")), 1)
+        ev = self._eventos("TEST-BR-PICK")
+        self.assertEqual(len(ev), 2)
+        self.assertEqual(json.loads(ev[-1].payload_json)["available"], 42)
 
         # Entrega desde BQ: encola el nuevo disponible.
         _validar(self.wh_bq.out_type_id, self.bq, clientes, 5)
         ev = self._eventos("TEST-BR-PICK")
-        self.assertEqual(len(ev), 2)
-        self.assertEqual(json.loads(ev[-1].payload_json)["available"], 7)
+        self.assertEqual(len(ev), 3)
+        self.assertEqual(json.loads(ev[-1].payload_json)["available"], 37)
+
+    def test_boton_masivo_republica_todos_los_vendibles_con_sku(self):
+        p = self._producto("TEST-BR-MASIVO", precio=61000)
+        self._stock(p, self.bq, 4)
+        self._stock(p, self.rm, 6)
+        no_vendible = self._producto("TEST-BR-NO-VENDIBLE")
+        self._stock(no_vendible, self.bq, 9)
+        no_vendible.sale_ok = False
+        Snap = self.env["suplein.medusa.catalog.snapshot"]
+        Snap._cron_sincronizar_catalogo()
+        self.assertFalse(self._eventos("TEST-BR-NO-VENDIBLE"), "Solo productos vendibles")
+        self.assertEqual(Snap._cron_sincronizar_catalogo()["encolados"], 0, "El cron sigue siendo incremental")
+
+        stats = Snap._cron_sincronizar_catalogo(forzar=True)
+        publicables = self.env["product.product"].search([
+            ("product_tmpl_id.suplein_publicar_web", "=", True), ("sale_ok", "=", True),
+            ("default_code", "!=", False)])
+        self.assertEqual(stats["encolados"], len(publicables), "Republica todos los SKUs vendibles")
+        self.assertEqual(stats["sin_cambio"], 0)
+        ultimo = json.loads(self._eventos("TEST-BR-MASIVO")[-1].payload_json)
+        self.assertEqual((ultimo["available"], ultimo["price_cop"], ultimo["price"], ultimo["location"]),
+                         (10, 61000, 61000, "all_internal"))
+        fotos = Snap.search([("sku", "in", publicables.mapped("default_code"))])
+        self.assertEqual(len(fotos), len(publicables))
+
+        # Dejar de ser vendible lo retira de la web.
+        p.sale_ok = False
+        stats = self._sync(p)
+        self.assertEqual(stats["retirados"], 1)
+        ultimo = json.loads(self._eventos("TEST-BR-MASIVO")[-1].payload_json)
+        self.assertEqual((ultimo["publish"], ultimo["available"]), (False, 0))
 
     def test_fallo_del_puente_no_bloquea_la_validacion(self):
         p = self._producto("TEST-BR-PICK-ERR")

@@ -74,20 +74,21 @@ class StockPicking(models.Model):
         return res
 
     def _suplein_encolar_catalogo_medusa(self):
-        """Encola los SKUs publicables cuyos movimientos entraron o salieron de BQ/Existencias.
+        """Encola los SKUs publicables cuyos movimientos entraron o salieron de alguna ubicación
+        interna de una bodega activa (el disponible web suma todas las bodegas).
 
         Solo lee: no toca cantidades ni movimientos. Los fallos nunca bloquean la validación.
         """
         Snapshot = self.env["suplein.medusa.catalog.snapshot"]
         product_ids = set()
         for company in self.company_id:
-            ubicacion = Snapshot._ubicacion_bq(company)
-            if not ubicacion:
+            ubicaciones = Snapshot._ubicaciones_stock_web(company)
+            if not ubicaciones:
                 continue
             for move in self.filtered(lambda p: p.company_id == company).move_ids:
                 if move.state != "done" or not move.product_id.product_tmpl_id.suplein_publicar_web:
                     continue
-                if move.location_id._child_of(ubicacion) or move.location_dest_id._child_of(ubicacion):
+                if move.location_id in ubicaciones or move.location_dest_id in ubicaciones:
                     product_ids.add(move.product_id.id)
         if product_ids:
             Snapshot._sincronizar_desde_inventario(sorted(product_ids))

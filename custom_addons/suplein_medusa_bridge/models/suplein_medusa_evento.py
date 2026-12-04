@@ -175,11 +175,18 @@ class SupleinMedusaEvento(models.Model):
         Order = self.env["sale.order"]
         existente = Order.search([("medusa_order_id", "=", pedido["medusa_order_id"])], limit=1)
         if existente:
+            resultado = existente._suplein_medusa_reentrega(pedido)
             self.write({"sale_order_id": existente.id, "partner_id": existente.partner_id.id,
-                        "resultado": "Pedido ya registrado (%s); no se duplica" % existente.name})
+                        "resultado": resultado})
             return True
         partner, resultado_cliente = self.env["res.partner"]._medusa_upsert_cliente(pedido["customer"])
         order = Order._suplein_medusa_crear_pedido(pedido, partner)
-        self.write({"sale_order_id": order.id, "partner_id": partner.id,
-                    "resultado": "Orden %s creada y confirmada (cliente: %s)" % (order.name, resultado_cliente)})
+        if order.state == "sale":
+            reventa = len(order._suplein_medusa_registrar_reventa())
+            resultado = "Orden %s creada y confirmada (cliente: %s; reventa: %s)" % (
+                order.name, resultado_cliente, reventa)
+        else:
+            resultado = "Orden %s creada en borrador: pendiente por confirmar pago (cliente: %s)" % (
+                order.name, resultado_cliente)
+        self.write({"sale_order_id": order.id, "partner_id": partner.id, "resultado": resultado})
         return True

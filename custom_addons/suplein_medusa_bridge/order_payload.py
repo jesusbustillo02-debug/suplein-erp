@@ -6,8 +6,12 @@
                "customer": {... igual que en customers/upsert ...},
                "items": [{"sku": "PRO-WHE-5LB", "quantity": 1, "unit_price": 189000}],
                "shipping_total": 12000, "total": 201000,
-               "coupon_code": "BIENVENIDO10", "payment_ref": "BOLD-..."}}
+               "coupon_code": "BIENVENIDO10", "payment_ref": "BOLD-...",
+               "payment_status": "captured"}}
 
+- `payment_status` (opcional): `"captured"` (defecto) crea y confirma la orden; `"pending"` la deja en
+  cotización (borrador) marcada «Pendiente por confirmar pago». Para confirmarla, Medusa reenvía el
+  mismo pedido con **otro** `event_id` y `"captured"` (o el equipo la confirma en Ventas).
 - `unit_price` es el **precio final cobrado por unidad** (cupón ya aplicado, IVA incluido si aplica).
 - `total` debe coincidir con Σ(cantidad × precio) + envío (tolerancia de 1 COP por redondeo).
 - Los mensajes de error nunca incluyen datos personales.
@@ -29,6 +33,9 @@ MAX_CANTIDAD = 1000
 MAX_MONTO = 1_000_000_000
 MAX_PUNTOS = 100_000_000
 CART_ID_RE = MEDUSA_CUSTOMER_ID_RE
+PAGO_PENDIENTE = "pending"
+PAGO_CAPTURADO = "captured"
+ESTADOS_PAGO = (PAGO_PENDIENTE, PAGO_CAPTURADO)
 
 
 def _monto(valor, campo):
@@ -80,6 +87,12 @@ def normalizar_pedido(data):
     cart_id = pedido.get("cart_id")
     if cart_id is not None and (not isinstance(cart_id, str) or not CART_ID_RE.match(cart_id)):
         raise ValueError("order.cart_id inválido")
+    # Estado del pago (opcional): `pending` crea la orden en borrador; `captured` (defecto) la confirma.
+    estado_pago = pedido.get("payment_status")
+    if estado_pago is None:
+        estado_pago = PAGO_CAPTURADO
+    if estado_pago not in ESTADOS_PAGO:
+        raise ValueError("order.payment_status inválido")
 
     calculado = sum(l["quantity"] * l["unit_price"] for l in lineas) + envio - descuento
     if abs(calculado - total) > TOLERANCIA_COP:
@@ -97,6 +110,7 @@ def normalizar_pedido(data):
         "points_redeemed": puntos,
         "points_discount_cop": descuento,
         "cart_id": cart_id or "",
+        "payment_status": estado_pago,
     }
 
 

@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="Tienda web (Medusa)" name="suplein_medusa" groups="base.group_system">
-                    <group string="Disponibilidad publicada (solo BQ/Existencias)">
+                    <group string="Disponibilidad publicada (todas las bodegas internas)">
                         <field name="suplein_medusa_stock_seguridad"/>
                         <field name="suplein_medusa_excluir_vencidos"/>
                     </group>

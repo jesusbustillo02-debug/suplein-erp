@@ -208,6 +208,48 @@ class TestPuntosCheckoutHttp(HttpCase):
         self.assertEqual(res.status_code, 409)
         self.assertEqual(self._reservar("cart_TEST_ORD", 1000).json()["error"], "cart_already_ordered")
 
+    def test_pedido_pendiente_con_canje_bloquea_puntos_y_cancelar_los_devuelve(self):
+        self.assertEqual(self._reservar("cart_TEST_PEND", 30000).status_code, 200)
+        pedido = self._pedido("order_TEST_PTS_PEND", 30000, 18000, cart_id="cart_TEST_PEND")
+        pedido["payment_status"] = "pending"
+        res = self._crear("pts-evt-pend", pedido)
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self._orden("order_TEST_PTS_PEND")
+        self.assertEqual((order.state, order.medusa_payment_status, order.amount_total), ("draft", "pending", 184000))
+        movs = self.Mov.search([("sale_order_id", "=", order.id)])
+        self.assertEqual(movs.mapped("tipo"), ["redencion"], "Canje aplicado; sin puntos de compra aún")
+        self.env.invalidate_all()
+        reserva = self.Reserva.search([("cart_id", "=", "cart_TEST_PEND")])
+        self.assertEqual((reserva.state, reserva.order_id), ("consumida", order))
+        self.assertEqual(self.cliente.suplein_puntos_saldo, 70000, "Los puntos no se pueden gastar dos veces")
+
+        # El pago no llega: cancelar la cotización devuelve exactamente lo canjeado.
+        order._action_cancel()
+        self.env.invalidate_all()
+        self.assertEqual(self.cliente.suplein_puntos_saldo, 100000)
+        # Un pago capturado tardío para la orden ya cancelada queda en revisión manual.
+        pedido["payment_status"] = "captured"
+        res = self._crear("pts-evt-pend-2", pedido)
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(order.state, "cancel")
+        self.assertEqual(self.env["sale.order"].search_count([("medusa_order_id", "=", "order_TEST_PTS_PEND")]), 1)
+
+    def test_pedido_pendiente_con_canje_y_pago_confirmado(self):
+        pedido = self._pedido("order_TEST_PTS_PEND_OK", 30000, 18000)
+        pedido["payment_status"] = "pending"
+        self.assertEqual(self._crear("pts-evt-pok-1", pedido).status_code, 200)
+        order = self._orden("order_TEST_PTS_PEND_OK")
+        self.assertEqual(order.state, "draft")
+        pedido["payment_status"] = "captured"
+        res = self._crear("pts-evt-pok-2", pedido)
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual((order.state, order.medusa_payment_status), ("sale", "captured"))
+        movs = self.Mov.search([("sale_order_id", "=", order.id)])
+        self.assertEqual(sorted(movs.mapped("tipo")), ["compra", "redencion"])
+        self.assertEqual(movs.filtered(lambda m: m.tipo == "compra").puntos, 8500)
+        self.env.invalidate_all()
+        self.assertEqual(self.cliente.suplein_puntos_saldo, 78500)
+
     def test_canje_sin_reserva_valido(self):
         res = self._crear("pts-evt-sinres", self._pedido("order_TEST_PTS_SR", 20000, 12000))
         self.assertEqual(res.status_code, 200, res.text)

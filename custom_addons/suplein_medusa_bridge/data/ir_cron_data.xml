@@ -12,7 +12,7 @@
         <field name="active" eval="True"/>
     </record>
 
-    <!-- Cuadre incremental del catálogo: solo encola SKUs cuyo stock (BQ/Existencias) o precio base
+    <!-- Cuadre incremental del catálogo: solo encola SKUs cuyo stock (todas las bodegas internas) o precio base
          cambió respecto a la última foto. También corre como el usuario técnico del puente. -->
     <record id="ir_cron_suplein_medusa_catalog_sync" model="ir.cron">
         <field name="name">SUPLEIN: detectar cambios de stock/precio y encolarlos hacia Medusa</field>

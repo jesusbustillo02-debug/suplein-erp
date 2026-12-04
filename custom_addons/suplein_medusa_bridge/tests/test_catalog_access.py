@@ -38,7 +38,7 @@ class TestCatalogAccess(TransactionCase):
         self.assertIsNotNone(quant_model.search_count([]))
         self.assertIsNotNone(self.env["stock.move"].with_user(self.bridge_user).search_count([]))
         self.assertIsNotNone(self.env["stock.lot"].with_user(self.bridge_user).search_count([]))
-        bq = self.env["suplein.medusa.catalog.snapshot"]._ubicacion_bq()
+        bq = self.env["stock.warehouse"].search([("code", "=", "BQ")], limit=1).lot_stock_id
         with self.assertRaises(AccessError):
             quant_model.create({"product_id": self.product.id, "location_id": bq.id, "quantity": 5})
         with self.assertRaises(AccessError):

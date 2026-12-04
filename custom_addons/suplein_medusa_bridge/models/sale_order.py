@@ -16,7 +16,7 @@ from odoo.exceptions import UserError
 from odoo.tools import float_compare
 from odoo.tools.sql import index_exists
 
-from ..order_payload import TOLERANCIA_COP
+from ..order_payload import PAGO_CAPTURADO, PAGO_PENDIENTE, TOLERANCIA_COP
 from .suplein_medusa_evento import RevisionManual
 from .suplein_premium_activacion import SKU_PREMIUM
 
@@ -55,6 +55,12 @@ class SaleOrder(models.Model):
     medusa_coupon_code = fields.Char(string="Cupón web", copy=False, readonly=True)
     medusa_payment_ref = fields.Char(string="Referencia de pago", copy=False, readonly=True,
                                      help="Referencia del pago en Bold u otra pasarela.")
+    # Sin valor por defecto: los pedidos existentes (manuales e históricos) no se reescriben.
+    medusa_payment_status = fields.Selection(
+        [(PAGO_PENDIENTE, "Pendiente por confirmar pago"), (PAGO_CAPTURADO, "Pago confirmado")],
+        string="Estado del pago web", copy=False, readonly=True, index=True, tracking=True,
+        help="Pendiente: el pedido web llegó sin pago capturado y queda en cotización hasta que Medusa "
+             "informe el pago o alguien confirme la orden en Ventas tras verificarlo.")
     suplein_web_status = fields.Selection(
         ESTADOS_WEB, string="Estado de seguimiento web", compute="_compute_suplein_web_status",
         help="Lo que ve el cliente en la casilla de seguimiento de la tienda web.")
@@ -185,6 +191,11 @@ class SaleOrder(models.Model):
     # Confirmación / cancelación
     # ------------------------------------------------------------------
     def _action_confirm(self):
+        # Confirmar un pedido web pendiente de pago (desde Medusa o en Ventas tras verificarlo)
+        # equivale a dar el pago por confirmado.
+        pendientes = self.filtered(lambda o: o.medusa_payment_status == PAGO_PENDIENTE)
+        if pendientes:
+            pendientes.write({"medusa_payment_status": PAGO_CAPTURADO})
         # Antes de registrar los puntos de la compra: quien compra Premium ya gana con el
         # multiplicador Premium en esa misma orden. No escribe en la orden ni en sus líneas.
         self._suplein_premium_activar()
@@ -346,10 +357,61 @@ class SaleOrder(models.Model):
             reserva.write({"state": "consumida", "order_id": self.id})
         return mov
 
+    def _suplein_medusa_confirmar_web(self):
+        """Confirma un pedido web (pago capturado). `action_confirm` dispara además los puntos de la
+        compra, Suplein Premium, la entrega y el registro en reventa (`suplein_reventa`)."""
+        self.ensure_one()
+        self.action_confirm()
+        if self.state != "sale":
+            raise ErrorPedido("La orden no quedó confirmada.")
+        # Las reservas de la entrega cambian el disponible web de esos SKUs.
+        self.env["suplein.medusa.catalog.snapshot"]._sincronizar_desde_inventario(
+            self.order_line.product_id.filtered(lambda p: p.product_tmpl_id.suplein_publicar_web).ids)
+        return self
+
+    def _suplein_medusa_registrar_reventa(self):
+        """Garantiza el registro en el panel de reventa de un pedido web confirmado (idempotente:
+        un seguimiento por línea, nunca duplica). Cubre reintentos y pedidos confirmados antes de
+        tener `Número de servicios`. Devuelve los seguimientos del pedido."""
+        self.ensure_one()
+        Seguimiento = self.env["suplein.reventa.seguimiento"]
+        if self.state == "sale":
+            Seguimiento._registrar_desde_ordenes(self)
+        return Seguimiento.search([("sale_order_id", "=", self.id)])
+
+    def _suplein_medusa_reentrega(self, pedido):
+        """El mismo pedido de Medusa llega con otro `event_id`. Nunca crea otra orden.
+
+        - Pendiente de pago en cotización + `captured`: confirma esta misma orden (si el total cobrado
+          sigue cuadrando) y la registra en reventa.
+        - Pendiente de pago pero ya cancelada en Odoo + `captured`: revisión manual (cobro sin orden).
+        - Cualquier otro caso: no hace nada salvo asegurar el registro en reventa (idempotente).
+
+        :returns: resumen sin datos personales para el evento.
+        """
+        self.ensure_one()
+        capturado = pedido["payment_status"] == PAGO_CAPTURADO
+        if capturado and self.medusa_payment_status == PAGO_PENDIENTE:
+            if self.state == "cancel":
+                raise RevisionManual("Pago capturado en Medusa para %s, que ya estaba cancelada en Odoo; "
+                                     "revisar manualmente." % self.name)
+            if float_compare(abs(self.amount_total - pedido["total"]), TOLERANCIA_COP,
+                             precision_rounding=self.currency_id.rounding) > 0:
+                raise RevisionManual("Pago capturado para %s por un total distinto al de la cotización; "
+                                     "no se confirma." % self.name)
+            self._suplein_medusa_confirmar_web()
+            reventa = len(self._suplein_medusa_registrar_reventa())
+            return "Pago confirmado: orden %s confirmada (reventa: %s)" % (self.name, reventa)
+        reventa = len(self._suplein_medusa_registrar_reventa())
+        estado = ("pendiente por confirmar pago" if self.medusa_payment_status == PAGO_PENDIENTE
+                  and self.state in ("draft", "sent") else self.state)
+        return "Pedido ya registrado (%s, %s; reventa: %s); no se duplica" % (self.name, estado, reventa)
+
     @api.model
     def _suplein_medusa_crear_pedido(self, pedido, partner):
-        """Crea y confirma la orden de un pedido web ya validado. Todo o nada: cualquier problema
-        lanza ErrorPedido y la transacción del evento se revierte (no quedan pedidos parciales)."""
+        """Crea la orden de un pedido web ya validado y la confirma si el pago está capturado; si
+        está pendiente la deja en cotización. Todo o nada: cualquier problema lanza ErrorPedido y la
+        transacción del evento se revierte (no quedan pedidos parciales)."""
         company = self.env.company
         warehouse = self.env["stock.warehouse"].search(
             [("code", "=", "BQ"), ("company_id", "=", company.id)], limit=1)
@@ -380,6 +442,7 @@ class SaleOrder(models.Model):
             "medusa_display_id": display or False,
             "medusa_coupon_code": pedido["coupon_code"] or False,
             "medusa_payment_ref": pedido["payment_ref"] or False,
+            "medusa_payment_status": pedido["payment_status"],
             "client_order_ref": ("Web #%s" % display) if display else False,
             "origin": "Medusa",
             "order_line": lineas,
@@ -390,10 +453,9 @@ class SaleOrder(models.Model):
                          precision_rounding=order.currency_id.rounding) > 0:
             raise ErrorPedido(_("El total de la orden (%(odoo)s) no coincide con lo cobrado en Medusa "
                                 "(%(medusa)s).", odoo=order.amount_total, medusa=pedido["total"]))
-        order.action_confirm()
-        if order.state != "sale":
-            raise ErrorPedido("La orden no quedó confirmada.")
-        # Las reservas de la entrega en BQ cambian el disponible web de esos SKUs.
-        self.env["suplein.medusa.catalog.snapshot"]._sincronizar_desde_inventario(
-            order.order_line.product_id.filtered(lambda p: p.product_tmpl_id.suplein_publicar_web).ids)
-        return order
+        if pedido["payment_status"] == PAGO_PENDIENTE:
+            # Queda en cotización: sin entrega, sin puntos de compra ni Premium hasta el pago. El
+            # canje (si lo hay) ya quedó aplicado a esta cotización: si el pago no llega, cancelarla
+            # devuelve los puntos (suplein_puntos), así no pueden gastarse dos veces mientras tanto.
+            return order
+        return order._suplein_medusa_confirmar_web()

@@ -8,7 +8,7 @@ class ResCompany(models.Model):
 
     suplein_medusa_stock_seguridad = fields.Integer(
         string="Stock de seguridad web (unidades)", default=0,
-        help="Unidades que se restan del disponible en BQ/Existencias antes de publicarlo en la tienda "
+        help="Unidades que se restan del disponible total (todas las bodegas) antes de publicarlo en la tienda "
              "web. Nunca se publica un número negativo.")
     suplein_medusa_excluir_vencidos = fields.Boolean(
         string="Excluir lotes vencidos del stock web", default=True,

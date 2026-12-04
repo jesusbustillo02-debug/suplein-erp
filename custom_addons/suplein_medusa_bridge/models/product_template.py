@@ -30,7 +30,7 @@ class ProductTemplate(models.Model):
     suplein_publicar_web = fields.Boolean(
         string="Publicar en tienda web",
         compute="_compute_suplein_publicar_web", store=True, readonly=False, index=True,
-        help="Si está marcado, el stock disponible en BQ/Existencias y el precio base se sincronizan "
+        help="Si está marcado, el stock disponible (todas las bodegas internas) y el precio base se sincronizan "
              "con la tienda web (Medusa). Nunca aplica a servicios, productos HIST-*, el descuento por "
              "puntos ni ítems de envío.")
 

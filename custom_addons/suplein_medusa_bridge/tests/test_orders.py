@@ -140,6 +140,91 @@ class TestOrdersEndpoint(HttpCase):
         evento = self._evento("ord-evt-1")
         self.assertEqual((evento.state, evento.sale_order_id), ("procesado", order))
         self.assertIn(order.name, evento.resultado)
+        self.assertEqual(order.medusa_payment_status, "captured", "Sin payment_status: pago capturado")
+
+        # Reventa: un seguimiento por línea con servicios (el envío no cuenta), creado por el puente.
+        segs = self._seguimientos(order)
+        self.assertEqual(segs.product_id, self.prod_a | self.prod_b)
+        self.assertEqual(segs.mapped("sale_order_line_id.order_id"), order)
+        self.assertTrue(all(s.partner_id == order.partner_id.commercial_partner_id for s in segs))
+        self.assertIn("reventa: 2", evento.resultado)
+
+    def _seguimientos(self, order):
+        return self.env["suplein.reventa.seguimiento"].search([("sale_order_id", "=", order.id)])
+
+    def test_pedido_pendiente_de_pago_queda_en_borrador_y_se_confirma_con_el_pago(self):
+        outbox_antes = self.Outbox.search([])
+        res = self._post("ord-evt-pend-1", self._pedido("order_TEST_PEND", payment_status="pending"))
+        self.assertEqual((res.status_code, res.json()["status"]), (200, "procesado"), res.text)
+        order = self._orden("order_TEST_PEND")
+        self.assertEqual((order.state, order.medusa_payment_status), ("draft", "pending"))
+        self.assertEqual(order.amount_total, 237000, "Cliente, líneas y total validados igual que siempre")
+        self.assertEqual(order.create_uid, self.bridge_user)
+        self.assertFalse(order.picking_ids, "Sin entrega ni reserva de stock hasta confirmar el pago")
+        self.assertFalse(self.env["suplein.puntos.movimiento"].search([("sale_order_id", "=", order.id)]))
+        self.assertFalse(self._seguimientos(order), "Reventa solo con compra confirmada")
+        self.assertFalse((self.Outbox.search([]) - outbox_antes).filtered(
+            lambda e: e.event_type == "order.status.updated"), "La orden pendiente no informa estado")
+        self.assertIn("pendiente por confirmar pago", self._evento("ord-evt-pend-1").resultado)
+
+        # Reintento idéntico (mismo event_id) y reenvío aún pendiente (otro event_id): nada cambia.
+        self.assertEqual(self._post("ord-evt-pend-1", self._pedido(
+            "order_TEST_PEND", payment_status="pending")).json()["status"], "duplicado")
+        res = self._post("ord-evt-pend-2", self._pedido("order_TEST_PEND", payment_status="pending"))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual((order.state, self._orden("order_TEST_PEND")), ("draft", order))
+
+        # Total distinto al de la cotización: revisión, no se confirma.
+        res = self._post("ord-evt-pend-3", self._pedido("order_TEST_PEND", payment_status="captured", envio=0))
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(order.state, "draft")
+
+        # Pago capturado: confirma la MISMA orden y la registra en reventa.
+        res = self._post("ord-evt-pend-4", self._pedido("order_TEST_PEND", payment_status="captured"))
+        self.assertEqual((res.status_code, res.json()["status"]), (200, "procesado"), res.text)
+        self.assertEqual(self._orden("order_TEST_PEND"), order)
+        self.assertEqual((order.state, order.medusa_payment_status), ("sale", "captured"))
+        self.assertTrue(order.picking_ids)
+        self.assertEqual(self.env["suplein.puntos.movimiento"].search(
+            [("sale_order_id", "=", order.id)]).mapped("tipo"), ["compra"])
+        self.assertEqual(len(self._seguimientos(order)), 2)
+        self.assertIn("Pago confirmado", self._evento("ord-evt-pend-4").resultado)
+        self.assertTrue(self.Outbox.search([("dedupe_key", "=like", "order:order_TEST_PEND:r1:%")]))
+
+        # Reintentos posteriores del pago: sin duplicar orden, puntos ni reventa.
+        for event_id in ("ord-evt-pend-4", "ord-evt-pend-5"):
+            self.assertEqual(self._post(event_id, self._pedido(
+                "order_TEST_PEND", payment_status="captured")).status_code, 200)
+        self.assertEqual(self.Order.search_count([("medusa_order_id", "=", "order_TEST_PEND")]), 1)
+        self.assertEqual(len(self._seguimientos(order)), 2)
+        self.assertEqual(self.env["suplein.puntos.movimiento"].search_count(
+            [("sale_order_id", "=", order.id), ("tipo", "=", "compra")]), 1)
+
+    def test_confirmar_en_ventas_un_pedido_pendiente_da_el_pago_por_confirmado(self):
+        self._post("ord-evt-pend-man", self._pedido("order_TEST_PEND_MAN", payment_status="pending"))
+        order = self._orden("order_TEST_PEND_MAN")
+        gerente = new_test_user(self.env, login="bridge_pend_sales",
+                                 groups="base.group_user,sales_team.group_sale_manager,stock.group_stock_user")
+        order.with_user(gerente).action_confirm()
+        self.assertEqual((order.state, order.medusa_payment_status), ("sale", "captured"))
+        self.assertEqual(len(self._seguimientos(order)), 2, "La reventa también se registra al confirmar en Ventas")
+        # Si Medusa informa luego el pago, no se duplica nada.
+        res = self._post("ord-evt-pend-man-2", self._pedido("order_TEST_PEND_MAN", payment_status="captured"))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(self._seguimientos(order)), 2)
+
+    def test_reentrega_completa_la_reventa_sin_duplicar(self):
+        """Un pedido confirmado cuyas líneas no se registraron (p. ej. el producto no tenía servicios)
+        se completa en el siguiente reenvío de Medusa, sin duplicar las que ya estaban."""
+        self.prod_b.product_tmpl_id.suplein_servings_per_unit = 0
+        self.assertEqual(self._post("ord-evt-rev-1", self._pedido("order_TEST_REV")).status_code, 200)
+        order = self._orden("order_TEST_REV")
+        self.assertEqual(self._seguimientos(order).product_id, self.prod_a)
+        self.prod_b.product_tmpl_id.suplein_servings_per_unit = 60
+        self.assertEqual(self._post("ord-evt-rev-2", self._pedido("order_TEST_REV")).status_code, 200)
+        self.assertEqual(self._seguimientos(order).product_id, self.prod_a | self.prod_b)
+        self.assertEqual(self._post("ord-evt-rev-3", self._pedido("order_TEST_REV")).status_code, 200)
+        self.assertEqual(len(self._seguimientos(order)), 2)
 
     def test_iva_incluido_si_existe_impuesto_gemelo(self):
         gemelo = self.iva.copy({"name": "19% IVA incluido test", "price_include_override": "tax_included"})
@@ -229,6 +314,8 @@ class TestOrdersEndpoint(HttpCase):
                                                                      "unit_price": 1}], envio=0),
             "id-malo": self._pedido("order con espacios"),
             "sin-cliente": self._pedido("order_TEST_BAD", customer="x"),
+            "pago-desconocido": self._pedido("order_TEST_BAD", payment_status="paid"),
+            "pago-no-texto": self._pedido("order_TEST_BAD", payment_status=True),
         }
         for nombre, pedido in casos.items():
             with self.subTest(caso=nombre):

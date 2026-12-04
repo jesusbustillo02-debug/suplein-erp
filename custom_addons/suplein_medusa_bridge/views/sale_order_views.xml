@@ -5,6 +5,12 @@
         <field name="model">sale.order</field>
         <field name="inherit_id" ref="sale.view_order_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//sheet/*[1]" position="before">
+                <div class="alert alert-warning text-center" role="alert"
+                     invisible="medusa_payment_status != 'pending' or state not in ('draft', 'sent')">
+                    Pedido web <strong>pendiente por confirmar pago</strong>: confírmalo solo cuando el pago esté verificado.
+                </div>
+            </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="Tienda web (Medusa)" name="suplein_medusa" invisible="not medusa_order_id">
                     <group>
@@ -19,6 +25,9 @@
                         <group>
                             <field name="medusa_coupon_code"/>
                             <field name="medusa_payment_ref"/>
+                            <field name="medusa_payment_status" widget="badge"
+                                   decoration-warning="medusa_payment_status == 'pending'"
+                                   decoration-success="medusa_payment_status == 'captured'"/>
                             <field name="suplein_web_transportadora"/>
                             <field name="suplein_web_numero_guia"/>
                         </group>
@@ -38,6 +47,8 @@
                 <field name="medusa_display_id"/>
                 <filter string="Pedidos web (Medusa)" name="filter_pedidos_web"
                         domain="[('medusa_order_id', '!=', False)]"/>
+                <filter string="Web pendientes por confirmar pago" name="filter_web_pago_pendiente"
+                        domain="[('medusa_payment_status', '=', 'pending'), ('state', 'in', ('draft', 'sent'))]"/>
                 <filter string="Pedidos manuales" name="filter_pedidos_manuales"
                         domain="[('medusa_order_id', '=', False)]"/>
             </xpath>
@@ -47,10 +58,13 @@
     <record id="view_order_tree_suplein_medusa" model="ir.ui.view">
         <field name="name">sale.order.list.suplein.medusa</field>
         <field name="model">sale.order</field>
-        <field name="inherit_id" ref="sale.view_order_tree"/>
+        <field name="inherit_id" ref="sale.sale_order_tree"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
                 <field name="medusa_display_id" optional="hide" string="Pedido web"/>
+                <field name="medusa_payment_status" optional="show" widget="badge" string="Pago web"
+                       decoration-warning="medusa_payment_status == 'pending'"
+                       decoration-success="medusa_payment_status == 'captured'"/>
             </xpath>
         </field>
     </record>
