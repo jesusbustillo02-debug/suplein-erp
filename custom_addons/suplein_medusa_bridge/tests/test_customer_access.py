@@ -35,7 +35,9 @@ class TestCustomerAccess(TransactionCase):
         foto = Snap.search([("partner_id", "=", nuevo.id)])
         self.assertEqual(foto.create_uid, self.bridge_user, "La foto inicial la crea el usuario técnico")
         foto.write({"points_balance": 5})
-        otro = Partner.create({"name": "Sin enlace test"})
+        with self.assertRaises(AccessError):                         # SEC-12: sin contactos sueltos
+            Partner.create({"name": "Sin enlace test"})
+        otro = self.env["res.partner"].create({"name": "Sin enlace test"})
         self.assertTrue(Snap.create({"partner_id": otro.id, "medusa_customer_id": "cus_TEST_ACC_3"}))
         with self.assertRaises(AccessError):
             foto.unlink()

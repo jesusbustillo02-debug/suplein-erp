@@ -1,0 +1,52 @@
+; =============================================================================
+; odoo.conf de PRODUCCIÓN (Contabo, detrás de Caddy) — PLANTILLA
+; Copiar como config/odoo.conf en el VPS (chmod 600, dueño root, montado :ro).
+; Nunca versionar el archivo real. Auditoría 5.1: SEC-06, SEC-07, SEC-08, SEC-09, SEC-15.
+; =============================================================================
+[options]
+addons_path = /mnt/extra-addons,/mnt/oca-addons,/usr/lib/python3/dist-packages/odoo/addons
+data_dir = /var/lib/odoo
+
+; --- Base de datos (SEC-07 / SEC-15) -----------------------------------------
+; Rol de aplicación SIN superusuario (lo crea deploy/postgres-init/01-odoo-app-role.sh).
+; Las credenciales viven aquí (archivo :ro, 600) y no en variables de entorno ni en argv.
+db_host = db
+db_port = 5432
+db_user = odoo_app
+db_password = CAMBIAR_POR_ODOO_DB_PASSWORD
+db_name = suplein_erp
+db_sslmode = disable
+
+; --- Database Manager y multi-BD (SEC-06) -------------------------------------
+; Sin Database Manager: respaldos y restauraciones con pg_dump/pg_restore (README).
+list_db = False
+dbfilter = ^suplein_erp$
+; Master password como hash (nunca en claro). Generar con:
+;   docker compose exec odoo python3 -c "from passlib.context import CryptContext; print(CryptContext(['pbkdf2_sha512']).hash(input('Master password: ')))"
+admin_passwd = $pbkdf2-sha512$CAMBIAR_POR_HASH
+
+; --- Proxy inverso (SEC-09) ----------------------------------------------------
+; Caddy envía X-Forwarded-For/-Proto/-Host: IP real (cooldown de login), cookies Secure y URLs https.
+proxy_mode = True
+http_interface = 0.0.0.0
+http_port = 8069
+gevent_port = 8072
+
+; --- Procesos y límites (SEC-08) ------------------------------------------------
+; Con workers > 0 Odoo corre en modo prefork y SÍ aplica los límites de memoria y tiempo
+; por petición (en modo multihilo se ignoran). workers ≈ (núcleos × 2) + 1, y
+; (workers + cron) × limit_memory_hard debe caber en el mem_limit del contenedor (2500m).
+workers = 3
+max_cron_threads = 1
+limit_memory_soft = 671088640
+limit_memory_hard = 805306368
+limit_time_cpu = 120
+limit_time_real = 240
+limit_time_real_cron = 600
+limit_request = 8192
+
+; --- Registro -------------------------------------------------------------------
+log_level = warn
+log_handler = :WARNING,odoo.addons.suplein_medusa_bridge:INFO,odoo.addons.suplein_reventa:INFO
+logfile = False
+without_demo = all

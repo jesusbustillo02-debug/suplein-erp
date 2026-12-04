@@ -73,6 +73,13 @@ def normalizar_datos_cliente(cliente):
     res["name"] = nombre or res["email"].split("@")[0]
     res["phone_digits"] = digitos_telefono(res["phone"])
 
+    # Opcional (SEC-03): Medusa certifica que el cliente verificó su correo. Ausente = no verificado
+    # (contrato actual de suplein-platform); solo se acepta un booleano real.
+    verificado = cliente.get("email_verified")
+    if verificado is not None and not isinstance(verificado, bool):
+        raise ValueError("customer.email_verified inválido")
+    res["email_verified"] = verificado is True and bool(res["email"])
+
     direccion = cliente.get("address")
     res["address"] = {}
     if direccion is not None:

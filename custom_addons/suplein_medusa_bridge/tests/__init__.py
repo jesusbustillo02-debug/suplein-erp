@@ -12,3 +12,4 @@ from . import test_customer_access
 from . import test_orders
 from . import test_despacho
 from . import test_points_checkout
+from . import test_seguridad

@@ -41,7 +41,10 @@ class TestSupleinPuntos(TransactionCase):
                                     "default_code": "TEST-ENVIO", "list_price": 10000})
 
     def _compra(self, partner, monto):
-        return self.Mov.create({"partner_id": partner.id, "tipo": "compra", "monto_cop": monto})
+        """Compra real: una orden confirmada por `monto` genera su movimiento (único origen válido)."""
+        order = self._orden(partner, [(self.product, monto)])
+        order.action_confirm()
+        return self.Mov.search([("sale_order_id", "=", order.id), ("tipo", "=", "compra")])
 
     def _dar(self, partner, puntos):
         return self.Mov.create({"partner_id": partner.id, "tipo": "ajuste", "puntos": puntos,
@@ -260,7 +263,9 @@ class TestSupleinPuntos(TransactionCase):
                                  groups="sales_team.group_sale_salesman")
         Mov = self.Mov.with_user(vendedor)
         self._compra(self.std, 50000)                                # +2500
-        Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 10})
+        self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 10})
+        with self.assertRaises(AccessError):                         # SEC-02: sin creación directa
+            Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 10})
         with self.assertRaises(AccessError):
             Mov.create({"partner_id": self.std.id, "tipo": "ajuste", "puntos": 10, "motivo": "x"})
         with self.assertRaises(AccessError):
@@ -271,6 +276,65 @@ class TestSupleinPuntos(TransactionCase):
         wiz = self.env["suplein.puntos.canje.wizard"].with_user(vendedor).create({"order_id": order.id})
         wiz.action_confirmar()
         self.assertEqual(order._suplein_puntos_canje()[0].puntos, -2490)  # saldo 2490 -> 1494 COP
+
+    # --- SEC-02: los movimientos solo nacen de los flujos internos ---------------------
+    def test_sec02_vendedor_no_acuna_puntos(self):
+        vendedor = new_test_user(self.env, login="vendedor_sec02_test",
+                                 groups="sales_team.group_sale_salesman")
+        Mov = self.Mov.with_user(vendedor)
+        for tipo, extra in (("compra", {"monto_cop": 20000000}), ("redencion", {"puntos": 1}),
+                            ("reverso", {"puntos": 10}), ("anulacion", {"puntos": 10})):
+            with self.assertRaises(AccessError, msg=tipo):
+                Mov.create(dict({"partner_id": self.std.id, "tipo": tipo}, **extra))
+        self.assertFalse(self.Mov.search([("partner_id", "=", self.std.id)]))
+        # Por los flujos normales sí: confirmar genera la compra y el asistente canjea.
+        order = self._orden(self.std, [(self.alto, 100000)])
+        order.user_id = vendedor
+        order.with_user(vendedor).action_confirm()
+        compra = self.Mov.search([("sale_order_id", "=", order.id)])
+        self.assertEqual((compra.tipo, compra.puntos, compra.user_id), ("compra", 5000, vendedor))
+        cot = self._orden(self.std, [(self.alto, 100000)])
+        cot.user_id = vendedor
+        wiz = self.env["suplein.puntos.canje.wizard"].with_user(vendedor).create({"order_id": cot.id})
+        wiz.action_confirmar()
+        canje = cot._suplein_puntos_canje()[0]
+        self.assertEqual((canje.puntos, canje.monto_cop, canje.user_id), (-5000, 3000, vendedor))
+        cot.with_user(vendedor).action_suplein_puntos_anular_canje()
+        self.assertEqual(self.std.suplein_puntos_saldo, 5000)
+
+    def test_sec02_compra_exige_orden_confirmada_y_su_base(self):
+        with self.assertRaisesRegex(ValidationError, "orden de venta confirmada"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 20000000})
+        cot = self._orden(self.std)
+        with self.assertRaisesRegex(ValidationError, "orden de venta confirmada"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 150000,
+                             "sale_order_id": cot.id})
+        self.env.company.suplein_puntos_auto = False
+        order = self._orden(self.std)
+        order.action_confirm()
+        with self.assertRaisesRegex(ValidationError, "base elegible"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 1500000,
+                             "sale_order_id": order.id})
+        with self.assertRaisesRegex(ValidationError, "cliente y la compañía"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.prem.id, "tipo": "compra", "monto_cop": 150000,
+                             "sale_order_id": order.id})
+        with self.assertRaisesRegex(ValidationError, "regla vigente"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 150000,
+                             "sale_order_id": order.id, "puntos": 999999})
+        with self.assertRaisesRegex(ValidationError, "regla vigente"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 150000,
+                             "sale_order_id": order.id, "multiplicador": 10.0})
+        ok = self.Mov.create({"partner_id": self.std.id, "tipo": "compra", "monto_cop": 150000,
+                              "sale_order_id": order.id})
+        self.assertEqual(ok.puntos, 7500)
+
+    def test_sec02_redencion_respeta_la_tasa(self):
+        self._dar(self.std, 10000)
+        with self.assertRaisesRegex(ValidationError, "tasa vigente"), self.cr.savepoint():
+            self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 100,
+                             "monto_cop": 500000})
+        red = self.Mov.create({"partner_id": self.std.id, "tipo": "redencion", "puntos": 100})
+        self.assertEqual((red.puntos, red.monto_cop), (-100, 60))
 
     # --- 4. Fase 0: bloqueo concurrente, anulación al cancelar y servicios ------------
     def _cancelar(self, order):

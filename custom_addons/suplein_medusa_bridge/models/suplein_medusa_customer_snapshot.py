@@ -159,7 +159,9 @@ class SupleinMedusaCustomerSnapshot(models.Model):
         if Snapshot is None:
             _logger.warning("Puente Medusa: falta el usuario técnico; cron de Premium omitido.")
             return {"omitido": True}
-        Partner = Snapshot.env["res.partner"]
+        # La vigencia Premium se alinea con el usuario del cron (o el admin del botón): incluye
+        # clientes de mostrador no enlazados, que el usuario técnico ya no puede escribir (SEC-12).
+        Partner = self.env["res.partner"]
         hoy = hoy_colombia()
         con_vigencia = Partner.search(["|", ("suplein_premium_desde", "!=", False),
                                        ("suplein_premium_hasta", "!=", False)])

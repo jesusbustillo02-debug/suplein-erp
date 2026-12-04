@@ -105,18 +105,17 @@ class TestCustomerUpsertEndpoint(HttpCase):
         self.assertEqual(existente.phone, "3990000202", "Solo se completan campos vacíos")
         self.assertEqual(self._evento("cus-evt-mail-1").resultado, "Enlazado por correo")
 
-    def test_empareja_por_ultimos_10_digitos_del_telefono(self):
+    def test_telefono_no_empareja(self):
+        """SEC-03: el teléfono no prueba identidad; coincidir por teléfono crea un contacto nuevo."""
         existente = self.Partner.create({"name": "Cliente WhatsApp Test", "mobile": "+57 (399) 000-0303"})
         res = self._post("cus-evt-tel-1", {"id": "cus_TEST_TEL_1", "first_name": "WA",
                                            "email": "wa.test.unico@example.com", "phone": "399 000 0303"})
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(existente.medusa_customer_id, "cus_TEST_TEL_1")
-        self.assertEqual(existente.email, "wa.test.unico@example.com")
-        self.assertEqual(self._evento("cus-evt-tel-1").resultado, "Enlazado por teléfono")
-        # Menos de 10 dígitos: no se empareja por teléfono, se crea un contacto nuevo.
-        res = self._post("cus-evt-tel-2", {"id": "cus_TEST_TEL_2", "first_name": "Corto", "phone": "0303"})
-        self.assertEqual(res.status_code, 200)
-        self.assertNotEqual(self._por_medusa("cus_TEST_TEL_2"), existente)
+        self.assertFalse(existente.medusa_customer_id)
+        self.assertFalse(existente.email)
+        nuevo = self._por_medusa("cus_TEST_TEL_1")
+        self.assertTrue(nuevo and nuevo != existente)
+        self.assertEqual(self._evento("cus-evt-tel-1").resultado, "Contacto nuevo creado")
 
     def test_duplicados_ambiguos_no_se_fusionan(self):
         a = self.Partner.create({"name": "Duplicado A Test", "email": "dup.test@example.com"})
@@ -145,13 +144,13 @@ class TestCustomerUpsertEndpoint(HttpCase):
         self.assertEqual((evento.state, evento.attempts), ("procesado", 2))
         self.assertEqual(a.medusa_customer_id, "cus_TEST_DUP_1")
 
-    def test_telefono_ambiguo_y_contacto_enlazado_a_otro_cliente(self):
-        self.Partner.create({"name": "Tel A Test", "phone": "3990000404"})
-        self.Partner.create({"name": "Tel B Test", "mobile": "+57 399 000 0404"})
+    def test_telefono_repetido_y_contacto_enlazado_a_otro_cliente(self):
+        a = self.Partner.create({"name": "Tel A Test", "phone": "3990000404"})
+        b = self.Partner.create({"name": "Tel B Test", "mobile": "+57 399 000 0404"})
         res = self._post("cus-evt-dup-tel", {"id": "cus_TEST_DUP_TEL", "phone": "399-000-0404",
                                              "first_name": "Tel"})
-        self.assertEqual(res.status_code, 409)
-        self.assertNotIn("0404", self._evento("cus-evt-dup-tel").error_summary)
+        self.assertEqual(res.status_code, 200, "Sin enlace por teléfono no hay ambigüedad")
+        self.assertFalse(a.medusa_customer_id or b.medusa_customer_id)
 
         otro = self.Partner.create({"name": "Ya enlazado Test", "email": "enlazado.test@example.com",
                                     "medusa_customer_id": "cus_TEST_OTRO"})

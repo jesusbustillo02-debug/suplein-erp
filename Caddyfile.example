@@ -1,0 +1,63 @@
+# =============================================================================
+# Caddy delante de Odoo en Contabo — PLANTILLA (copiar como deploy/Caddyfile en el VPS)
+# Auditoría 5.1: SEC-04 (registro), SEC-06 (Database Manager y RPC), SEC-08 (cuerpos), SEC-09.
+# Validar antes de usar:  docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+# =============================================================================
+{
+	# Correo para Let's Encrypt (avisos de vencimiento). Sin admin API expuesta.
+	email CAMBIAR_POR_CORREO_OPERACIONES
+	admin off
+}
+
+erp.suplein.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# `route` respeta el orden escrito: primero se bloquea, luego se enruta.
+	route {
+		# SEC-06 / SEC-04: nada de Database Manager, RPC externos ni alta pública de usuarios.
+		@bloqueado path /web/database /web/database/* /xmlrpc /xmlrpc/* /jsonrpc /jsonrpc/* /web/signup /web/signup/*
+		respond @bloqueado 404
+
+		# Puente Medusa (firmado con HMAC). Cuerpo máx. 64 KB antes de llegar a Odoo (SEC-08).
+		# Recomendado: aceptar solo la IP de salida del backend de Medusa.
+		@puente path /suplein/medusa/v1/*
+		# @puente_ajeno {
+		# 	path /suplein/medusa/v1/*
+		# 	not remote_ip CAMBIAR_POR_IP_DE_MEDUSA
+		# }
+		# respond @puente_ajeno 403
+		request_body @puente {
+			max_size 64KB
+		}
+
+		# Resto de Odoo: adjuntos e importaciones con tope razonable.
+		@resto not path /suplein/medusa/v1/*
+		request_body @resto {
+			max_size 25MB
+		}
+
+		reverse_proxy /websocket* odoo:8072
+		reverse_proxy odoo:8069 {
+			transport http {
+				read_timeout 300s
+			}
+		}
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 20MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

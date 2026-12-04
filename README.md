@@ -12,12 +12,13 @@ Proyecto independiente de `suplein-platform`, con su propio stack Docker:
 | Odoo longpolling | `odoo:18.0` | `127.0.0.1:8072` |
 | PostgreSQL | `postgres:16`| `127.0.0.1:5433`    |
 
-Todos los puertos se publican solo en `127.0.0.1` (sin exposición a la red).
+Todos los puertos se publican solo en `127.0.0.1` (sin exposición a la red). En producción se usa `docker-compose.prod.yml` (ver *Producción en Contabo*): sin puertos de Odoo ni de PostgreSQL, con Caddy como única entrada.
 
 ## Estructura
 
 ```
-config/          Plantillas y configuración de Odoo (odoo.conf real NO se versiona)
+config/          Plantillas de Odoo: odoo.conf.example (local) y odoo.conf.prod.example (producción); el odoo.conf real NO se versiona
+deploy/          Producción: init de PostgreSQL (rol sin superusuario); aquí van Caddyfile y backup-recipients.txt del VPS
 custom_addons/   Módulos propios suplein_* versionados en Git
 oca_addons/      Módulos auditados de la comunidad OCA 18.0 (no versionados)
 backups/         Respaldos .zip / .sql locales (nunca versionados)
@@ -27,7 +28,20 @@ scripts/         Utilidades de importación, validación y respaldo
 
 ## Seguridad
 
-`.env`, `config/odoo.conf`, claves/certificados, respaldos y datos (`*.csv`, `*.xlsx`, `*.sql`...) están bloqueados en `.gitignore`. Solo se versionan las plantillas `.env.example` y `config/odoo.conf.example`.
+`.env`, `config/odoo.conf`, claves/certificados, respaldos y datos (`*.csv`, `*.xlsx`, `*.sql`...) están bloqueados en `.gitignore`. Solo se versionan las plantillas `.env.example`, `config/odoo.conf.example`, `config/odoo.conf.prod.example`, `Caddyfile.example` y `docker-compose.prod.yml`.
+
+Remediación de la auditoría 5.1 (detalle en cada módulo):
+
+| ID | Control |
+|---|---|
+| SEC-01 | SMS solo por `_send_sms` (privado, no invocable por RPC), grupo Ventas o cron, tope diario |
+| SEC-02 | Los vendedores no crean movimientos de puntos; compra = orden confirmada y su base; canje = tasa vigente |
+| SEC-03 | El teléfono nunca enlaza clientes; contactos con saldo, Premium o usuario solo con `email_verified: true` |
+| SEC-04 | `suplein_seguridad`: registro solo por invitación (`b2b`), forzado aunque se cambie en Ajustes |
+| SEC-08 | Webhooks del puente con `max_content_length` (64 KB + 1) también para cuerpos *chunked* |
+| SEC-12 | `ir.rule`: el usuario técnico solo escribe contactos de entidades enlazadas con Medusa |
+| SEC-06/07/09/10/11/14/15 | Plantillas de producción: sin Database Manager ni RPC externos, rol de BD sin superusuario, `proxy_mode`, `workers`, montajes `:ro`, contenedores endurecidos, respaldo cifrado fuera del VPS |
+| SEC-05 | Pendiente operativo: activar 2FA (TOTP) en *Preferencias → Seguridad de la cuenta* de cada administrador y gerente |
 
 ## Comandos diarios de Docker
 
@@ -48,13 +62,46 @@ docker compose down                  # apagar (los volúmenes se conservan)
 docker compose exec odoo odoo -d suplein_erp -u <modulo> --stop-after-init
 ```
 
-Respaldo local (PowerShell, con el stack encendido):
+Respaldo local (PowerShell, con el stack encendido; solo en desarrollo, porque usa el Database Manager local):
 
 ```powershell
 .\scripts\backup-local.ps1
 ```
 
-Genera `backups/suplein_erp_YYYY-MM-DD_HHmm.zip` con la BD (`dump.sql`) + `filestore` (adjuntos/imágenes) + `manifest.json`, listo para restaurar en Contabo desde el Database Manager. El script valida el zip y nunca imprime la Master Password. Los `.zip` están ignorados por Git.
+Genera `backups/suplein_erp_YYYY-MM-DD_HHmm.zip` con la BD (`dump.sql`) + `filestore` (adjuntos/imágenes) + `manifest.json`. El script valida el zip y nunca imprime la Master Password. Los `.zip` están ignorados por Git. **No sirve para producción**: allí el Database Manager está deshabilitado (`list_db = False` y Caddy bloquea `/web/database/*`); se usa `pg_dump` / `pg_restore` (ver abajo).
+
+## Producción en Contabo
+
+Archivos versionados (plantillas, sin secretos): `docker-compose.prod.yml`, `config/odoo.conf.prod.example`, `Caddyfile.example`, `deploy/postgres-init/01-odoo-app-role.sh` y `scripts/backup-prod.sh`.
+
+1. En el VPS: `.env` desde `.env.example` (incluido `ODOO_DB_PASSWORD`, distinto de `POSTGRES_PASSWORD`), `config/odoo.conf` desde `config/odoo.conf.prod.example` (`chmod 600`; `admin_passwd` como hash pbkdf2) y `deploy/Caddyfile` desde `Caddyfile.example`.
+2. `docker compose -f docker-compose.prod.yml up -d`. Solo Caddy publica puertos (80/443). Odoo y PostgreSQL quedan en la red interna; Odoo arranca con el `odoo.conf` montado `:ro` (sin contraseña de BD en argumentos de proceso), `workers` > 0 (límites de memoria y tiempo activos), `proxy_mode = True`, `list_db = False` y `dbfilter = ^suplein_erp$`. Contenedores con `no-new-privileges`, `cap_drop: [ALL]`, `mem_limit`/`pids_limit`; Odoo con raíz de solo lectura y `config/`, `custom_addons/` y `oca_addons/` en `:ro`.
+3. Caddy bloquea con 404 `/web/database/*`, `/xmlrpc/*`, `/jsonrpc/*` y `/web/signup`; limita el cuerpo de `/suplein/medusa/v1/*` a 64 KB (25 MB el resto) y añade HSTS y cabeceras de seguridad. Recomendado: permitir el puente solo desde la IP de Medusa (bloque comentado en la plantilla).
+4. Validar el Caddyfile antes de usarlo (comando en la cabecera de la plantilla) y fijar las imágenes por digest tras probarlas en staging.
+
+### Producción: rol de BD sin superusuario
+
+Con un volumen nuevo, `deploy/postgres-init/01-odoo-app-role.sh` crea `odoo_app` (`LOGIN NOSUPERUSER NOCREATEDB`) dueño de `suplein_erp`. Para una BD que ya existe (p. ej. la migrada desde local):
+
+1. Crear el rol una vez, de forma interactiva para que la contraseña no quede en el historial: `docker compose -f docker-compose.prod.yml exec db psql -U "$POSTGRES_USER" -d postgres` y dentro `CREATE ROLE odoo_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;` seguido de `\password odoo_app` (el mismo valor de `ODOO_DB_PASSWORD` y de `db_password` en `config/odoo.conf`).
+2. Respaldar con `./scripts/backup-prod.sh` y restaurar siguiendo la sección siguiente: `pg_restore --no-owner --role=odoo_app` deja todas las tablas a nombre de `odoo_app`.
+
+### Producción: respaldo y restauración (`pg_dump` / `pg_restore`)
+
+Respaldo diario (cron como root): `./scripts/backup-prod.sh`. Hace `pg_dump -Fc` + tar del filestore, lo **cifra con `age`** usando solo la llave pública (`deploy/backup-recipients.txt`; la privada se guarda fuera del VPS), guarda el SHA-256 y lo sube con `rclone` al bucket **privado** de R2 (`RCLONE_REMOTE`, por defecto `r2:suplein-erp-backups`, con *object lock* o retención). Localmente conserva 7 días. Probar una restauración al mes.
+
+Restauración (con la llave privada en un equipo seguro):
+
+```bash
+age -d -i llave-privada.txt suplein_erp_AAAAMMDDTHHMMSSZ.tar.age | tar -xf -      # -> suplein_erp.dump + filestore.tar
+docker compose -f docker-compose.prod.yml stop odoo
+docker compose -f docker-compose.prod.yml exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists suplein_erp && createdb -U "$POSTGRES_USER" -O odoo_app suplein_erp'
+docker compose -f docker-compose.prod.yml exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d suplein_erp --no-owner --role=odoo_app' < suplein_erp.dump
+docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint sh odoo -c 'rm -rf /var/lib/odoo/filestore/suplein_erp && mkdir -p /var/lib/odoo/filestore && tar -C /var/lib/odoo/filestore -xf -' < filestore.tar
+docker compose -f docker-compose.prod.yml start odoo
+```
+
+Para pasar la BD local a Contabo se usa el mismo camino: `pg_dump -Fc` en local y `pg_restore` en el VPS (nunca el Database Manager).
 
 Importar el catálogo maestro (idempotente; usa el ORM de Odoo dentro del contenedor):
 
@@ -153,6 +200,14 @@ docker compose exec -T odoo rm -rf /tmp/suplein_costs
 
 ## Módulos propios (`custom_addons/`)
 
+### `suplein_seguridad` — SUPLEIN Seguridad
+
+Guardas transversales. Hoy: **registro solo por invitación** (SEC-04). Fija `auth_signup.invitation_scope = b2b` al instalar o actualizar, lo fuerza en cualquier escritura posterior (Ajustes, importación o código, con aviso en el log) y `res.users._get_signup_invitation_scope()` devuelve siempre `b2b`, así `/web/signup` responde 404 y las altas no invitadas se rechazan aunque el parámetro se alterara por SQL. Las invitaciones al portal siguen funcionando.
+
+### `suplein_medusa_loyalty` — Puente Medusa + Lealtad de Odoo
+
+Se instala solo (`auto_install`) cuando conviven `suplein_medusa_bridge` y `sale_loyalty`. Los **pedidos web** no pasan por los programas de cupones/lealtad de Odoo al confirmarse (Medusa es dueño de cupones y promociones, §3.1: una promoción automática de Odoo cambiaría lo cobrado). Los pedidos manuales los siguen usando. El usuario técnico solo puede leer `sale.order.coupon.points` y `loyalty.card` de pedidos web (`ir.rule`), nunca códigos de tarjetas de regalo de mostrador.
+
 > `.gitignore` excluye `*.csv` (exportaciones con datos), con una única excepción: `custom_addons/*/security/ir.model.access.csv`, que cada `__manifest__.py` necesita para instalarse desde un clon limpio. No agregues otros CSV dentro de los módulos.
 
 ### `suplein_metricas` — SUPLEIN Métricas y Tablero Comercial
@@ -178,7 +233,8 @@ Estima cuándo se le acaba el suplemento a cada cliente y prioriza a quién cont
 - **Estado**: *por vencer* cuando `días restantes ≤ 15` (los agotados siguen *por vencer* hasta contactarlos); también contactado / recompra realizada / descartado.
 - **Cron diario**: recalcula `dias_restantes`, `alerta_reventa` y `estado`, y envía los avisos SMS pendientes; no importa ventas, para no repoblar el panel con compras anteriores.
 - **Avisos SMS con LabsMobile** (desde 18.0.1.4.0, `models/labsmobile_service.py`): `POST https://api.labsmobile.com/json/send`, JSON + HTTP Basic (`usuario:token`), con `message`, `tpoa` (remitente) y `recipient: [{"msisdn": "573XXXXXXXXX"}]`.
-  - **Configuración**: la variable de entorno tiene prioridad sobre el parámetro del sistema (Ajustes → Técnico → Parámetros del sistema): `LABSMOBILE_USERNAME` / `suplein_reventa.labsmobile_username`, `LABSMOBILE_API_TOKEN` / `suplein_reventa.labsmobile_api_token`, `LABSMOBILE_SENDER` / `suplein_reventa.labsmobile_sender` (por defecto `SUPLEIN`, máx. 11 caracteres) y `LABSMOBILE_DRY_RUN` / `suplein_reventa.labsmobile_dry_run`.
+  - **Configuración**: la variable de entorno tiene prioridad sobre el parámetro del sistema (Ajustes → Técnico → Parámetros del sistema): `LABSMOBILE_USERNAME` / `suplein_reventa.labsmobile_username`, `LABSMOBILE_API_TOKEN` / `suplein_reventa.labsmobile_api_token`, `LABSMOBILE_SENDER` / `suplein_reventa.labsmobile_sender` (por defecto `SUPLEIN`, máx. 11 caracteres) y `LABSMOBILE_DRY_RUN` / `suplein_reventa.labsmobile_dry_run` y `LABSMOBILE_DAILY_LIMIT` / `suplein_reventa.labsmobile_daily_limit` (300 por defecto, máx. 5000).
+  - **Envío protegido (SEC-01)**: el servicio no expone métodos por RPC (`_send_sms` es privado y los auxiliares llevan `@api.private`); solo lo invocan vendedores (o superiores) y el cron. Los envíos reales cuentan contra un **tope diario** (hora de Colombia) con contador atómico `suplein.labsmobile.cupo` (lectura para administradores); al alcanzarlo se omite con `tope_diario`. La simulación (`test=1`) no consume cupo.
   - **Simulación por defecto**: mientras `dry_run` no sea explícitamente `0` se envía con `test: 1` (LabsMobile valida pero no entrega) y no se marca nada como enviado. Sin credenciales se omite con una advertencia, sin tumbar el cron. Los logs solo registran códigos y métricas agregadas; nunca token, usuario, teléfono ni texto.
   - **Teléfono**: `mobile` o, si no, `phone` del cliente, normalizado a `573XXXXXXXXX` (móvil colombiano de 10 dígitos que empieza en 3; acepta `+57`, `0057`, espacios y guiones). Los fijos o vacíos se omiten (`telefono_invalido`), igual que los números en la lista negra de SMS de Odoo.
   - **Mensajes** (GSM-7 sin tildes ni emojis, ≤ 155 caracteres = 1 SMS; si no cabe se acorta el nombre del producto, nunca el resto). Variables: primer nombre del cliente, nombre del producto/variante, número de servicios (de la variante si lo tiene) y días restantes. Ej. 15 días: *"Hola Ana! Tu Creatina X (60 servicios) se acaba en 12 dias. Pide tu recompra a SUPLEIN y no pares tu progreso."*; 7 días: *"Te quedan 5 dias de …"*; 0 días: *"Hoy se acaba tu …"*.
@@ -203,7 +259,7 @@ Libro de movimientos de puntos por cliente (menú **Ventas → Puntos**: *Movimi
 - **Anulación de compra** (desde 18.0.2.1.0): al cancelar una orden que ya había ganado puntos se crea una *Anulación de compra* que descuenta exactamente esos puntos, una sola vez (índice único). Si el cliente ya los había gastado, el saldo queda negativo (deuda de puntos): la cancelación nunca se bloquea y el saldo negativo impide nuevos canjes. Una orden cancelada y luego reconfirmada no vuelve a ganar puntos sola (un gerente puede registrar un ajuste).
 - **Servicios** (desde 18.0.2.1.0): las líneas de productos `type='service'` (membresía `SUPLEIN-PREMIUM-ANUAL`, el descuento por puntos, envíos) **no generan puntos ni cuentan para el tope de canje**. La base de acumulación es el valor pagado de las líneas físicas menos el descuento por puntos; una orden solo de servicios no registra compra. El tope se calcula sobre el valor neto de cada línea (ya con cupones o descuentos de línea).
 - **Concurrencia** (desde 18.0.2.1.0): todo movimiento que descuenta puntos (redención, anulación, ajuste negativo) y el canje desde la cotización bloquean antes la fila del cliente con `SELECT id FROM res_partner WHERE id = %s FOR UPDATE`. Dos canjes simultáneos del mismo saldo se serializan: el segundo espera y, con el aislamiento `REPEATABLE READ` de Odoo, se reintenta con el saldo ya actualizado.
-- **Movimientos** (`suplein.puntos.movimiento`): *Compra* (calculada), *Redención* (se registra en negativo y no puede dejar el saldo bajo cero), *Reverso de canje* (solo puede devolver lo canjeado en su orden), *Anulación de compra* (solo puede descontar lo ganado por su orden) y *Ajuste manual* (± con motivo obligatorio; solo gerentes de Ventas). Índices únicos en la base: una compra, un canje, un reverso y una anulación por orden. Los movimientos creados con la regla anterior (1 punto por $1.000) conservan sus puntos. Multiplicador y puntos se fijan al crear el movimiento: cambiar después el nivel del cliente o la regla no reescribe el historial. Los movimientos no se editan (solo el motivo); se corrigen con un ajuste. Borrar: solo administradores.
+- **Movimientos** (`suplein.puntos.movimiento`): *Compra* (calculada), *Redención* (se registra en negativo y no puede dejar el saldo bajo cero), *Reverso de canje* (solo puede devolver lo canjeado en su orden), *Anulación de compra* (solo puede descontar lo ganado por su orden) y *Ajuste manual* (± con motivo obligatorio; solo gerentes de Ventas). **Origen controlado (SEC-02)**: los vendedores no tienen permiso de creación; compras, canjes, reversos y anulaciones nacen solo de confirmar, canjear (asistente) o cancelar órdenes. Todo movimiento nuevo de *Compra* debe ser de una orden confirmada, del cliente comercial de esa orden, por exactamente su base elegible y con el multiplicador y los puntos de la regla vigente; toda *Redención* debe valer exactamente la tasa vigente (100 pts = $60). Índices únicos en la base: una compra, un canje, un reverso y una anulación por orden. Los movimientos creados con la regla anterior (1 punto por $1.000) conservan sus puntos. Multiplicador y puntos se fijan al crear el movimiento: cambiar después el nivel del cliente o la regla no reescribe el historial. Los movimientos no se editan (solo el motivo); se corrigen con un ajuste. Borrar: solo administradores.
 - **Saldo** `res.partner.suplein_puntos_saldo`: suma almacenada de los movimientos; se actualiza sola.
 - **Desde ventas**: al confirmar una orden se crea su movimiento de compra (`amount_total`, desactivable en la compañía). El botón *Sincronizar desde ventas* (gerentes) registra las órdenes confirmadas que aún no lo tengan, incluidas las históricas: es idempotente (una compra por orden, con índice único en la base) y solo lee `sale.order`. Instalar el módulo **no** otorga puntos por las ventas históricas; eso pasa solo al pulsar el botón.
 - Fuente de verdad: este módulo es el **único** dueño del saldo y de las reglas de puntos, también para la tienda web; Medusa solo consulta y solicita canjes (decisiones de la Fase 0 en `CLAUDE.md`, sección 3.1).
@@ -276,15 +332,16 @@ Versión `18.0.1.3.0`; ahora depende también de `sale` y `suplein_puntos`. No e
   `{"event_id": "...", "event_type": "customer.upsert", "customer": {"id": "cus_...", "email", "first_name", "last_name", "phone", "address": {"address_1", "address_2", "city", "province", "postal_code", "country_code"}}}`.
   Emparejamiento estricto, **sin fusionar contactos**:
   1. Por `medusa_customer_id` → actualiza nombre, correo, teléfono y dirección enviados (lo no enviado no se borra). Si el contacto enlazado está archivado → revisión.
-  2. Por correo normalizado (`email_normalized`: minúsculas, sin espacios) → enlaza y **solo completa campos vacíos**.
-  3. Por los **últimos 10 dígitos** del teléfono o móvil (consulta parametrizada; menos de 10 dígitos no empareja) → igual que el correo.
+  2. Por correo normalizado (`email_normalized`: minúsculas, sin espacios) → enlaza y **solo completa campos vacíos**. Excepción (SEC-03): si el contacto tiene **saldo de puntos, Premium o un usuario** (portal o interno), solo se enlaza cuando Medusa envía `"email_verified": true`; si no, se crea un contacto web aparte, con nota en su chatter y el resultado del evento (`Contacto nuevo creado (revisión: … contacto id N, protegido por …)`) para enlazarlo a mano tras verificar la identidad. Así nadie toma el saldo de un cliente de mostrador registrándose con su correo.
+  3. **El teléfono nunca enlaza** (no prueba identidad): solo se guarda en el contacto nuevo.
   4. Sin coincidencias → crea el contacto (nombre, correo, teléfono, dirección; país por código ISO y departamento por nombre o código, sin tildes).
+  `email_verified` es opcional (el contrato actual de Medusa no lo envía: equivale a `false`); si llega, debe ser booleano. En un contacto ya enlazado que tenga usuario, el correo solo se actualiza con `email_verified: true` (es su vía de recuperación de contraseña).
   Las coincidencias se agrupan por entidad comercial. **Varias entidades distintas** o un contacto ya enlazado a **otro** cliente de Medusa → el evento queda en estado **Requiere revisión** y responde `409 {"status": "revision"}`: no crea, no enlaza, no fusiona ni sobrescribe. El resumen solo dice el motivo y los ids internos de los contactos, nunca correo, teléfono ni nombre. Tras la revisión manual, el reintento de Medusa con el mismo `event_id` se vuelve a procesar. Respuestas: `200` procesado/duplicado, `400` payload inválido (nada se registra), `401`, `409`, `413`, `500` (reintentar), `503`.
 - **Activación al confirmar una venta** con `SUPLEIN-PREMIUM-ANUAL` (antes de registrar los puntos, así esa misma orden ya gana con 1,5x): sin membresía vigente → `desde = hoy`, `hasta = hoy + 1 año`; vigente → `hasta` actual `+ 1 año` (se conserva `desde`). Cada unidad suma un año y se aplica a la entidad comercial del cliente. La escribe el usuario técnico, así que un vendedor sin permiso de edición de contactos puede confirmar. Bitácora `suplein.premium.activacion` (Ajustes → Integración Medusa → *Activaciones Premium*): una activación vigente por orden (índice único parcial `WHERE revertida IS NOT TRUE`), con fecha de compra, nivel y vigencia anteriores y la vigencia nueva; volver a confirmar la misma orden no extiende dos veces. Solo admite marcarse como revertida (una vez); nunca se edita ni se borra.
 - **Cancelar una orden con Premium** (después de que `suplein_puntos` anule sus puntos) marca su activación como *revertida* y **recalcula** la vigencia del cliente: parte del estado previo a su primera compra Premium y reproduce, por fecha de compra, las compras no canceladas. Así, cancelar la última extensión vuelve a la vigencia anterior; cancelar una compra antigua deja solo lo que pagan las posteriores (una extensión que se queda sola pasa a contar desde su propia fecha); cancelar la única compra devuelve las fechas previas (vencidas o vacías) y, sin fechas, el nivel manual que tenía (p. ej. un Premium de cortesía). Cancelar dos veces no hace nada; si la orden se vuelve a confirmar, se registra una activación nueva. El cambio se publica a Medusa como `customer.state.updated`.
 - **Cron diario** *SUPLEIN: vencimientos Premium y estado de clientes hacia Medusa* (00:15 hora de Colombia): retira Premium a quien venció ayer, lo activa a quien empieza hoy y cuadra el estado de todos los contactos enlazados.
 - **Salida `customer.state.updated`** (solo contactos con `medusa_customer_id`): foto `suplein.medusa.customer.snapshot` por contacto; se encola únicamente si cambia Premium, su vigencia o el saldo de puntos de la entidad comercial. Payload mínimo `{"medusa_customer_id", "is_premium", "premium_until" (ISO o null), "points_balance", "revision"}`, sin nombre, correo, teléfono ni dirección. `dedupe_key = customer:<id>:r<revisión>:p<0|1>:u<AAAAMMDD|none>:b<saldo>`; las revisiones previas aún pendientes quedan *descartadas*. Disparadores: al enlazar el contacto (estado inicial), al cambiar Premium o sus fechas, tras cada movimiento de puntos (compra, canje, reverso, anulación, ajuste) y en el cron diario. El saldo puede ser negativo tras anular una compra ya canjeada. Nunca bloquea la venta ni el movimiento: ante un fallo se registra y el cron lo cuadra. Acción manual **Sincronizar clientes a outbox** y lista *Clientes publicados* (solo administradores).
-- **Permisos**: el grupo técnico puede leer, crear y editar contactos (nunca borrar), crear la bitácora Premium y marcarla como revertida (sin editar nada más) y leer/crear/actualizar la foto de clientes; no tiene acceso a `sale.order` ni al libro de puntos. Gerentes de Ventas leen la bitácora; administradores leen la bitácora y la foto; vendedores, portal y público no acceden.
+- **Permisos**: el grupo técnico puede leer todos los contactos (para emparejar) pero, por `ir.rule` (SEC-12), solo crea o edita contactos de entidades comerciales enlazadas con Medusa (nunca borra); enlazar un contacto existente ya validado y escribir la vigencia Premium de una compra de mostrador son las dos únicas escrituras fuera de ese alcance (sudo acotado a esos campos). Además puede crear la bitácora Premium y marcarla como revertida (sin editar nada más) y leer/crear/actualizar la foto de clientes; no tiene acceso a `sale.order` ni al libro de puntos. Gerentes de Ventas leen la bitácora; administradores leen la bitácora y la foto; vendedores, portal y público no acceden.
 
 #### Fase 4: pedidos web de Medusa en Odoo y aislamiento de pedidos manuales
 
@@ -309,7 +366,7 @@ Versión `18.0.1.4.0`; ahora depende también de `sale_stock`, `sale_management`
   - La cola de salida rechaza cualquier evento `order.*` sin `medusa_order_id`.
   - Reglas de registro: el usuario técnico solo puede leer, crear y escribir pedidos y líneas con `medusa_order_id` (las órdenes manuales le son invisibles), y solo crear o modificar entregas y movimientos de pedidos web.
   - Probado: crear, confirmar, entregar y cancelar una orden manual no genera ningún evento de pedido.
-- **Permisos nuevos del grupo técnico** (mínimos para confirmar como él, sin `sudo()`): `sale.order` y `sale.order.line` (leer, crear, escribir; nunca borrar; solo pedidos web), `stock.picking` y `stock.move` (escritura solo de pedidos web), solo lectura de reglas de abastecimiento, puntos de reorden, tipos de paquete, empaques, impuestos, grupos de impuestos y opciones de venta, `suplein.puntos.movimiento` (leer y crear; los ajustes siguen reservados a gerentes) y `suplein.reventa.seguimiento` (leer, crear, escribir). Sigue sin poder crear ni modificar `stock.quant`, borrar pedidos ni pertenecer a grupos de Ventas, Inventario o Administración.
+- **Permisos nuevos del grupo técnico** (mínimos para confirmar como él, sin `sudo()`): `sale.order` y `sale.order.line` (leer, crear, escribir; nunca borrar; solo pedidos web), `stock.picking` y `stock.move` (escritura solo de pedidos web), solo lectura de reglas de abastecimiento, puntos de reorden, tipos de paquete, empaques, impuestos, grupos de impuestos y opciones de venta, `suplein.puntos.movimiento` (solo leer; los movimientos nacen por los flujos internos, SEC-02) y `suplein.reventa.seguimiento` (leer, crear, escribir). Sigue sin poder crear ni modificar `stock.quant`, borrar pedidos ni pertenecer a grupos de Ventas, Inventario o Administración.
 
 #### Fase 5: despacho, guía, confirmación de entrega y estado de seguimiento web
 

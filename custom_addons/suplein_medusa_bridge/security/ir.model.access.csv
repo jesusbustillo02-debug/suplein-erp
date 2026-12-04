@@ -14,7 +14,7 @@ access_suplein_premium_activacion_sale_manager,suplein.premium.activacion gerent
 access_suplein_premium_activacion_admin,suplein.premium.activacion admin (auditoría),model_suplein_premium_activacion,base.group_system,1,0,0,0
 access_suplein_medusa_bridge_sale_order,sale.order bridge (solo pedidos web por regla),sale.model_sale_order,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_sale_order_line,sale.order.line bridge (solo pedidos web por regla),sale.model_sale_order_line,group_medusa_bridge_integration,1,1,1,0
-access_suplein_medusa_bridge_puntos_movimiento,suplein.puntos.movimiento bridge (compras de pedidos web),suplein_puntos.model_suplein_puntos_movimiento,group_medusa_bridge_integration,1,0,1,0
+access_suplein_medusa_bridge_puntos_movimiento,suplein.puntos.movimiento bridge (solo lectura; se crea por flujos internos),suplein_puntos.model_suplein_puntos_movimiento,group_medusa_bridge_integration,1,0,0,0
 access_suplein_medusa_bridge_reventa_seguimiento,suplein.reventa.seguimiento bridge (pedidos web),suplein_reventa.model_suplein_reventa_seguimiento,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_stock_move,stock.move bridge (escritura solo de pedidos web por regla),stock.model_stock_move,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_stock_picking,stock.picking bridge (escritura solo de pedidos web por regla),stock.model_stock_picking,group_medusa_bridge_integration,1,1,1,0

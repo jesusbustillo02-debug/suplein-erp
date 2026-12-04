@@ -76,7 +76,8 @@ class TestPingEndpoint(HttpCase):
 
     def test_timestamp_fuera_de_ventana_401(self):
         payload = {"event_id": "ping-e2e-stale", "event_type": "ping"}
-        for delta in (-301, 301):
+        # Margen amplio sobre la ventana de 300 s: en una máquina lenta, ±301 s podía caer dentro.
+        for delta in (-(bs.MAX_SKEW_SECONDS + 60), bs.MAX_SKEW_SECONDS + 60):
             with self.subTest(delta=delta):
                 res = self._post(payload, ts=int(time.time()) + delta)
                 self.assertEqual(res.status_code, 401)

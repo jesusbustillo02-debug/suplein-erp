@@ -23,6 +23,20 @@
         <field name="domain_force">[('order_id.medusa_order_id', '!=', False)]</field>
     </record>
 
+    <!-- SEC-12: el puente lee todos los contactos (para emparejar), pero solo crea o modifica los
+         de entidades comerciales enlazadas con Medusa (el contacto, su empresa o sus hermanos).
+         Enlazar un contacto existente ya validado es la única excepción (sudo acotado en
+         res.partner._medusa_enlazar). -->
+    <record id="rule_res_partner_bridge_escritura_web" model="ir.rule">
+        <field name="name">Puente Medusa: escribe solo contactos enlazados</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">['|', '|', ('medusa_customer_id', '!=', False),
+            ('commercial_partner_id.medusa_customer_id', '!=', False),
+            ('commercial_partner_id.child_ids.medusa_customer_id', '!=', False)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+
     <!-- Entregas y movimientos: el puente puede leerlos (cálculo de disponible), pero solo crea o
          modifica los de pedidos web. -->
     <record id="rule_stock_picking_bridge_escritura_web" model="ir.rule">

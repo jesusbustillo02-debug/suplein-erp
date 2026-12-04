@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_suplein_bridge_sale_order_coupon_points_read,sale.order.coupon.points bridge (solo lectura; regla: pedidos web),sale_loyalty.model_sale_order_coupon_points,suplein_medusa_bridge.group_medusa_bridge_integration,1,0,0,0
+access_suplein_bridge_loyalty_card_read,loyalty.card bridge (solo lectura; regla: pedidos web),loyalty.model_loyalty_card,suplein_medusa_bridge.group_medusa_bridge_integration,1,0,0,0

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- sale_loyalty lee los cupones de la orden al confirmarla. El usuario técnico solo necesita
+         ver los de pedidos web, que nunca tienen (Medusa manda en cupones): así nunca lee códigos
+         canjeables (tarjetas de regalo, eWallet) de clientes de mostrador. -->
+    <record id="rule_bridge_sale_order_coupon_points_web" model="ir.rule">
+        <field name="name">Puente Medusa: puntos de cupón solo de pedidos web</field>
+        <field name="model_id" ref="sale_loyalty.model_sale_order_coupon_points"/>
+        <field name="groups" eval="[(4, ref('suplein_medusa_bridge.group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('order_id.medusa_order_id', '!=', False)]</field>
+    </record>
+    <record id="rule_bridge_loyalty_card_web" model="ir.rule">
+        <field name="name">Puente Medusa: cupones solo de pedidos web</field>
+        <field name="model_id" ref="loyalty.model_loyalty_card"/>
+        <field name="groups" eval="[(4, ref('suplein_medusa_bridge.group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('order_id.medusa_order_id', '!=', False)]</field>
+    </record>
+</odoo>

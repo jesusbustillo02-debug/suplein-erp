@@ -19,10 +19,17 @@ Reglas (configurables por compañía; valores por defecto):
   (SELECT ... FOR UPDATE); dos canjes simultáneos se serializan y no gastan el mismo saldo.
 - Idempotencia en base de datos: una compra, un canje, un reverso y una anulación por orden.
 - Los productos tipo servicio (membresía, descuento por puntos, envío) no generan puntos.
+- Origen controlado (SEC-02): ningún vendedor crea movimientos directamente (sin permiso de
+  creación); compras, canjes, reversos y anulaciones nacen solo por los flujos internos
+  (`_suplein_crear_interno`). Además, en todo movimiento nuevo:
+    * `compra` debe ser de una orden confirmada, del cliente comercial de esa orden y por
+      exactamente su base elegible, con el multiplicador y los puntos de la regla vigente;
+    * `redencion` debe valer exactamente lo que dicta la tasa vigente (puntos -> COP).
+  Los ajustes manuales siguen reservados a gerentes de Ventas.
 """
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import float_round
+from odoo.tools import float_compare, float_round
 
 CAMPOS_LIBRO = ("partner_id", "sale_order_id", "company_id", "tipo", "monto_cop",
                 "multiplicador", "puntos", "fecha")
@@ -155,6 +162,24 @@ class SupleinPuntosMovimiento(models.Model):
         if ids:
             self.env["res.partner"].browse(ids).invalidate_recordset(["suplein_puntos_saldo"])
 
+    @api.model
+    def _suplein_crear_interno(self, vals_list):
+        """Único camino de creación de compras, canjes, reversos y anulaciones desde ventas.
+
+        sudo acotado a `create` del libro: los vendedores ya no tienen permiso de creación
+        (SEC-02), pero confirmar, canjear o cancelar una orden que sí pueden gestionar debe
+        registrar su movimiento. sudo conserva el usuario (`user_id` = quien opera) y las
+        validaciones de `create` / `_check_movimiento` se aplican igual. Devuelve los
+        movimientos en el entorno del llamador."""
+        return self.sudo().create(vals_list).with_env(self.env)
+
+    @api.model
+    def _suplein_monto_compra(self, order, fecha):
+        """Monto en la moneda de la compañía que genera los puntos de una orden."""
+        company = order.company_id
+        return order.currency_id._convert(order._suplein_puntos_base_compra(), company.currency_id,
+                                          company, fecha)
+
     @api.model_create_multi
     def create(self, vals_list):
         es_gerente = self.env.su or self.env.user.has_group("sales_team.group_sale_manager")
@@ -167,11 +192,39 @@ class SupleinPuntosMovimiento(models.Model):
                     vals["partner_id"]).commercial_partner_id.id
             if vals.get("tipo") in ("redencion", "anulacion") and (vals.get("puntos") or 0) > 0:
                 vals["puntos"] = -vals["puntos"]
+            if vals.get("tipo") == "redencion" and not vals.get("monto_cop"):
+                # Valor del canje por la tasa vigente (si se informa otro, la validación lo rechaza).
+                company = self.env["res.company"].browse(vals.get("company_id")) or self.env.company
+                vals["monto_cop"] = self._puntos_a_cop(-(vals.get("puntos") or 0), company)
             if vals.get("tipo") in ("redencion", "anulacion") or (vals.get("puntos") or 0) < 0:
                 a_bloquear.append(vals.get("partner_id"))
         # Antes de validar el saldo: bloquear a los clientes cuyos puntos se descuentan.
         self._suplein_bloquear_clientes(a_bloquear)
-        return super().create(vals_list)
+        movimientos = super().create(vals_list)
+        movimientos._suplein_validar_origen()
+        return movimientos
+
+    def _suplein_validar_origen(self):
+        """Validación de movimientos nuevos (no se re-evalúa sobre el histórico)."""
+        for rec in self:
+            moneda = rec.company_id.currency_id
+            if rec.tipo == "compra":
+                order = rec.sale_order_id
+                if not order or order.state != "sale":
+                    raise ValidationError("Una compra solo se registra desde una orden de venta confirmada.")
+                if rec.partner_id != order.partner_id.commercial_partner_id or rec.company_id != order.company_id:
+                    raise ValidationError("La compra debe ser del cliente y la compañía de su orden.")
+                esperado = self._suplein_monto_compra(order, rec.fecha)
+                if moneda.compare_amounts(rec.monto_cop, esperado) != 0:
+                    raise ValidationError("El monto de la compra no coincide con la base elegible de su orden.")
+                premium = rec.partner_id.commercial_partner_id.suplein_es_premium
+                mult = (rec.company_id.suplein_puntos_mult_premium or 1.0) if premium else 1.0
+                if float_compare(rec.multiplicador, mult, precision_digits=2) != 0 or \
+                        rec.puntos != self._calcular_puntos(rec.monto_cop, mult, rec.company_id):
+                    raise ValidationError("Los puntos de la compra no coinciden con la regla vigente.")
+            elif rec.tipo == "redencion":
+                if moneda.compare_amounts(rec.monto_cop, self._puntos_a_cop(-rec.puntos, rec.company_id)) != 0:
+                    raise ValidationError("El valor del canje no coincide con la tasa vigente de puntos.")
 
     def write(self, vals):
         if any(campo in vals for campo in CAMPOS_LIBRO):
@@ -223,21 +276,19 @@ class SupleinPuntosMovimiento(models.Model):
                               ("sale_order_id", "in", orders.ids)]).sale_order_id.ids)
         vals_list = []
         for order in orders.filtered(lambda o: o.id not in ya):
-            base = order._suplein_puntos_base_compra()
-            if base <= 0:
+            if order._suplein_puntos_base_compra() <= 0:
                 continue
-            company = order.company_id
             fecha = fields.Date.context_today(self, order.date_order)
             vals_list.append({
                 "partner_id": order.partner_id.commercial_partner_id.id,
                 "sale_order_id": order.id,
-                "company_id": company.id,
+                "company_id": order.company_id.id,
                 "tipo": "compra",
-                "monto_cop": order.currency_id._convert(base, company.currency_id, company, fecha),
+                "monto_cop": self._suplein_monto_compra(order, fecha),
                 "fecha": fecha,
                 "motivo": "Compra %s" % order.name,
             })
-        return self.create(vals_list)
+        return self._suplein_crear_interno(vals_list)
 
     @api.model
     def _sync_from_sales(self):

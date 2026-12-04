@@ -6,7 +6,7 @@
                "incremental de stock (todas las bodegas internas) y precio base, alta de clientes y ciclo de "
                "vida de Suplein Premium, ingesta de pedidos web, seguimiento de despachos y canje "
                "de puntos en el checkout",
-    "version": "18.0.1.7.0",
+    "version": "18.0.1.8.0",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",

@@ -16,6 +16,7 @@ import json
 import logging
 
 from psycopg2 import OperationalError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from odoo import http
 from odoo.http import request
@@ -28,6 +29,9 @@ from ..points_payload import normalizar_cotizacion, normalizar_liberacion, norma
 _logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 64 * 1024
+# Tope de lectura por ruta (SEC-08): un byte más que el máximo permitido, así un cuerpo chunked
+# demasiado grande se detecta (len > MAX_BODY_BYTES -> 413) sin leer el resto a memoria.
+MAX_LECTURA_BYTES = MAX_BODY_BYTES + 1
 BRIDGE_USER_XMLID = "suplein_medusa_bridge.user_medusa_bridge"
 HTTP_POR_STATUS = {"procesado": 200, "duplicado": 200, "revision": 409, "error": 500}
 
@@ -44,7 +48,12 @@ class SupleinMedusaBridgeController(http.Controller):
         length = httpreq.content_length
         if length is not None and length > MAX_BODY_BYTES:
             return None, _json(413, {"ok": False, "error": "payload_too_large"})
-        raw = httpreq.get_data(cache=True, as_text=False)
+        try:
+            # La ruta fija max_content_length: con Transfer-Encoding chunked werkzeug no lee más de
+            # MAX_LECTURA_BYTES (o lanza 413), sin cargar el resto del cuerpo en memoria (SEC-08).
+            raw = httpreq.get_data(cache=True, as_text=False)
+        except RequestEntityTooLarge:
+            return None, _json(413, {"ok": False, "error": "payload_too_large"})
         if len(raw) > MAX_BODY_BYTES:
             return None, _json(413, {"ok": False, "error": "payload_too_large"})
         try:
@@ -96,17 +105,17 @@ class SupleinMedusaBridgeController(http.Controller):
                       "status": status})
 
     @http.route("/suplein/medusa/v1/ping", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def ping(self, **kwargs):
         return self._atender("ping", lambda data: None)
 
     @http.route("/suplein/medusa/v1/customers/upsert", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def customers_upsert(self, **kwargs):
         return self._atender(EVENT_TYPE_CUSTOMER_UPSERT, normalizar_cliente)
 
     @http.route("/suplein/medusa/v1/orders/create", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def orders_create(self, **kwargs):
         return self._atender(EVENT_TYPE_ORDER_CREATED, normalizar_pedido)
 
@@ -140,16 +149,16 @@ class SupleinMedusaBridgeController(http.Controller):
         return _json(status, cuerpo)
 
     @http.route("/suplein/medusa/v1/points/quote", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_quote(self, **kwargs):
         return self._atender_puntos(normalizar_cotizacion, "_api_cotizar")
 
     @http.route("/suplein/medusa/v1/points/reserve", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_reserve(self, **kwargs):
         return self._atender_puntos(normalizar_reserva, "_api_reservar")
 
     @http.route("/suplein/medusa/v1/points/release", type="http", auth="public", methods=["POST"],
-                csrf=False, save_session=False)
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_release(self, **kwargs):
         return self._atender_puntos(normalizar_liberacion, "_api_liberar")

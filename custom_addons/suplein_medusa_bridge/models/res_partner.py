@@ -8,9 +8,14 @@
   `desde <= hoy <= hasta`. Sin fechas, el flag conserva su valor manual (compatibilidad).
 - Cualquier cambio de Premium, del enlace o del saldo de puntos de un contacto enlazado se encola
   hacia Medusa (`customer.state.updated`) como el usuario técnico; nunca bloquea la operación.
+- Enlace seguro (SEC-03): el teléfono nunca enlaza (no prueba identidad). Un contacto existente
+  con saldo de puntos, Premium o usuario (portal o interno) solo se enlaza por correo si Medusa
+  envía `email_verified: true`; si no, se crea un contacto web aparte y queda nota para revisión.
+- Alcance del puente (SEC-12): una `ir.rule` limita la escritura del usuario técnico a contactos
+  de entidades comerciales enlazadas con Medusa. Enlazar un contacto existente ya validado es la
+  única escritura fuera de ese alcance (sudo acotado en `_medusa_enlazar`).
 """
 import logging
-import re
 import unicodedata
 from datetime import datetime
 
@@ -114,6 +119,17 @@ class ResPartner(models.Model):
     # ------------------------------------------------------------------
     # Vigencia Premium
     # ------------------------------------------------------------------
+    def _suplein_premium_escribir_vigencia(self, vals):
+        """Escritura de la vigencia Premium desde la bitácora de activaciones.
+
+        La compra de SUPLEIN-PREMIUM-ANUAL también ocurre en mostrador, para clientes no
+        enlazados con Medusa, que el usuario técnico ya no puede escribir (SEC-12). sudo acotado
+        a estos campos y al cliente de la orden; cualquier otra clave se rechaza."""
+        permitidos = set(CAMPOS_PREMIUM_FECHAS) | {"suplein_es_premium"}
+        if set(vals) - permitidos:
+            raise AccessError(_("Solo se puede escribir la vigencia Premium por esta vía."))
+        return self.sudo().write(vals)
+
     def _suplein_premium_esperado(self, hoy=None):
         """True/False según la vigencia; None si el contacto no tiene fechas (valor manual)."""
         self.ensure_one()
@@ -140,23 +156,32 @@ class ResPartner(models.Model):
             retirar.write({"suplein_es_premium": False})
         return activar | retirar
 
-    @api.model
-    def _suplein_medusa_buscar_por_telefono(self, digitos):
-        """Contactos activos cuyo teléfono o móvil termina en esos 10 dígitos.
+    def _suplein_medusa_motivo_proteccion(self):
+        """Por qué este contacto no se enlaza con un correo sin verificar ('' si no hay motivo).
+        Sin datos personales: se usa en el resultado del evento."""
+        self.ensure_one()
+        comercial = self.commercial_partner_id
+        if (comercial | self).filtered(lambda p: p.suplein_puntos_saldo > 0):
+            return "saldo de puntos"
+        if comercial.suplein_es_premium or comercial.suplein_premium_hasta:
+            return "Premium"
+        if (comercial | self).with_context(active_test=False).user_ids:
+            return "usuario con acceso"
+        return ""
 
-        Consulta parametrizada (los dígitos viajan como parámetro) y luego se filtra por ORM para
-        respetar permisos y reglas del usuario actual."""
-        if not digitos or not re.match(r"^\d{10}$", digitos):
-            return self.browse()
-        self.flush_model(["phone", "mobile", "active"])
-        self.env.cr.execute(r"""
-            SELECT id FROM res_partner
-             WHERE active
-               AND (right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = %s
-                    OR right(regexp_replace(coalesce(mobile, ''), '\D', '', 'g'), 10) = %s)
-        """, (digitos, digitos))
-        ids = [row[0] for row in self.env.cr.fetchall()]
-        return self.search([("id", "in", ids)]) if ids else self.browse()
+    @api.model
+    def _medusa_crear_contacto(self, cliente):
+        vals = {
+            "name": cliente["name"],
+            "email": cliente["email"] or False,
+            "phone": cliente["phone"] or False,
+            "company_type": "person",
+            "medusa_customer_id": cliente["medusa_customer_id"],
+        }
+        if "customer_rank" in self._fields:
+            vals["customer_rank"] = 1
+        vals.update(self._medusa_vals_direccion(cliente["address"]))
+        return self.create(vals)
 
     # ------------------------------------------------------------------
     # Alta / enlace desde Medusa (evento customer.upsert)
@@ -202,7 +227,11 @@ class ResPartner(models.Model):
         return comerciales
 
     def _medusa_enlazar(self, cliente):
-        """Enlaza un contacto existente: asigna el id de Medusa y solo completa campos vacíos."""
+        """Enlaza un contacto existente: asigna el id de Medusa y solo completa campos vacíos.
+
+        El llamador ya validó el candidato (único por correo, sin otro enlace, y sin protección o
+        con correo verificado). sudo acotado a esta escritura: la regla del puente (SEC-12) no deja
+        escribir contactos aún no enlazados, y estos `vals` solo traen el id y campos vacíos."""
         self.ensure_one()
         vals = {"medusa_customer_id": cliente["medusa_customer_id"]}
         if cliente["email"] and not self.email:
@@ -211,12 +240,13 @@ class ResPartner(models.Model):
             vals["phone"] = cliente["phone"]
         if cliente["address"] and not self.street and not self.city:
             vals.update(self._medusa_vals_direccion(cliente["address"]))
-        self.write(vals)
+        self.sudo().write(vals)
 
     @api.model
     def _medusa_upsert_cliente(self, cliente):
-        """Emparejamiento estricto: id de Medusa -> correo normalizado -> últimos 10 dígitos del
-        teléfono/móvil -> alta nueva. Nunca fusiona contactos.
+        """Emparejamiento estricto: id de Medusa -> correo normalizado -> alta nueva. Nunca fusiona
+        contactos ni enlaza por teléfono. Un contacto protegido (saldo, Premium o usuario) solo se
+        enlaza con `email_verified`; si no, se crea un contacto web aparte (SEC-03).
 
         :param cliente: dict de `customer_payload.normalizar_cliente`.
         :returns: (contacto, resultado sin datos personales)
@@ -232,6 +262,10 @@ class ResPartner(models.Model):
             for campo in ("name", "email", "phone"):
                 if cliente[campo] and cliente[campo] != (enlazado[campo] or ""):
                     vals[campo] = cliente[campo]
+            if "email" in vals and not cliente["email_verified"] \
+                    and enlazado.with_context(active_test=False).user_ids:
+                # El correo de un contacto con usuario es su vía de recuperación de contraseña.
+                vals.pop("email")
             if cliente["address"]:
                 vals.update(self._medusa_vals_direccion(cliente["address"]))
             if vals:
@@ -242,27 +276,20 @@ class ResPartner(models.Model):
             partner = self._medusa_candidato_unico(
                 self.search([("email_normalized", "=", cliente["email"])]), "correo", medusa_id)
             if partner:
+                motivo = partner._suplein_medusa_motivo_proteccion()
+                if motivo and not cliente["email_verified"]:
+                    nuevo = self._medusa_crear_contacto(cliente)
+                    nuevo._message_log(body=_(
+                        "Contacto web creado aparte: su correo coincide con el contacto id %(id)s, "
+                        "protegido por %(motivo)s, y Medusa no certificó el correo. Verificar la "
+                        "identidad antes de enlazarlo manualmente.", id=partner.id, motivo=motivo))
+                    return nuevo, ("Contacto nuevo creado (revisión: el correo coincide con el "
+                                   "contacto id %s, protegido por %s; sin correo verificado no se "
+                                   "enlaza)" % (partner.id, motivo))
                 partner._medusa_enlazar(cliente)
                 return partner, "Enlazado por correo"
 
-        if cliente["phone_digits"]:
-            partner = self._medusa_candidato_unico(
-                self._suplein_medusa_buscar_por_telefono(cliente["phone_digits"]), "teléfono", medusa_id)
-            if partner:
-                partner._medusa_enlazar(cliente)
-                return partner, "Enlazado por teléfono"
-
-        vals = {
-            "name": cliente["name"],
-            "email": cliente["email"] or False,
-            "phone": cliente["phone"] or False,
-            "company_type": "person",
-            "medusa_customer_id": medusa_id,
-        }
-        if "customer_rank" in self._fields:
-            vals["customer_rank"] = 1
-        vals.update(self._medusa_vals_direccion(cliente["address"]))
-        return self.create(vals), "Contacto nuevo creado"
+        return self._medusa_crear_contacto(cliente), "Contacto nuevo creado"
 
 
 def _sin_tildes(texto):

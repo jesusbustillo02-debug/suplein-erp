@@ -103,7 +103,8 @@ class SupleinPremiumActivacion(models.Model):
             "desde_anterior": desde, "hasta_anterior": hasta,
             "desde_nuevo": nuevo_desde, "hasta_nuevo": nuevo_hasta,
         })
-        partner.write({"suplein_premium_desde": nuevo_desde, "suplein_premium_hasta": nuevo_hasta})
+        partner._suplein_premium_escribir_vigencia(
+            {"suplein_premium_desde": nuevo_desde, "suplein_premium_hasta": nuevo_hasta})
         return registro
 
     @api.model
@@ -131,4 +132,4 @@ class SupleinPremiumActivacion(models.Model):
         if not desde and not hasta:
             # Sin fechas, el nivel vuelve a su valor manual previo (p. ej. un Premium de cortesía).
             vals["suplein_es_premium"] = base.premium_anterior
-        partner.write(vals)
+        partner._suplein_premium_escribir_vigencia(vals)

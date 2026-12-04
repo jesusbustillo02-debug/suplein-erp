@@ -531,7 +531,7 @@ class SupleinReventaSeguimiento(models.Model):
             res = {"ok": False, "dry_run": force_test, "code": None, "error": motivo}
         else:
             mensaje = self._sms_mensaje(hito)
-            res = self.env["suplein.labsmobile.service"].send_sms(msisdn, mensaje, force_test=force_test)
+            res = self.env["suplein.labsmobile.service"]._send_sms(msisdn, mensaje, force_test=force_test)
             if res["ok"] and not res["dry_run"]:
                 self.action_marcar_aviso_enviado(hito)
                 self.message_post(body="SMS de aviso %s enviado por LabsMobile: %s" % (hito, mensaje))

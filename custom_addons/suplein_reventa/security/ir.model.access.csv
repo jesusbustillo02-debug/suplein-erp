@@ -1,3 +1,4 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_suplein_reventa_seguimiento_salesman,suplein.reventa.seguimiento salesman,model_suplein_reventa_seguimiento,sales_team.group_sale_salesman,1,1,1,0
 access_suplein_reventa_seguimiento_manager,suplein.reventa.seguimiento manager,model_suplein_reventa_seguimiento,sales_team.group_sale_manager,1,1,1,1
+access_suplein_labsmobile_cupo_admin,suplein.labsmobile.cupo admin (solo lectura),model_suplein_labsmobile_cupo,base.group_system,1,0,0,0

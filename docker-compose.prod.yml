@@ -1,0 +1,116 @@
+# =============================================================================
+# Producción en Contabo (erp.suplein.com) — Odoo 18 + PostgreSQL 16 + Caddy.
+# Uso en el VPS:  docker compose -f docker-compose.prod.yml up -d
+# Requiere: .env (POSTGRES_*, ODOO_DB_PASSWORD, SUPLEIN_MEDUSA_*), config/odoo.conf (desde
+# config/odoo.conf.prod.example) y deploy/Caddyfile (desde Caddyfile.example).
+# Auditoría 5.1: SEC-06 (sin Database Manager), SEC-07 (rol sin superusuario), SEC-08 (límites),
+# SEC-10 (montajes :ro y contenedores endurecidos), SEC-14 (sin puertos de BD), SEC-15 (sin
+# credenciales de BD en argv). Fijar las imágenes por digest tras validarlas en staging.
+# =============================================================================
+name: suplein-erp-prod
+
+x-endurecido: &endurecido
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  db:
+    <<: *endurecido
+    image: postgres:16
+    container_name: suplein-erp-postgres
+    # Sin `ports`: PostgreSQL solo es alcanzable dentro de la red interna (SEC-14).
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      PGDATA: /var/lib/postgresql/data/pgdata
+      # Rol de aplicación sin superusuario (SEC-07): lo crea el script de init en la 1.ª arranque.
+      ODOO_DB_USER: odoo_app
+      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD}
+    volumes:
+      - suplein_erp_pg_data:/var/lib/postgresql/data/pgdata
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 1g
+    pids_limit: 200
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [interna]
+
+  odoo:
+    <<: *endurecido
+    image: odoo:18.0
+    container_name: suplein-erp-odoo
+    depends_on:
+      db:
+        condition: service_healthy
+    # Arranque directo con el odoo.conf montado :ro: el entrypoint oficial pasaría la contraseña
+    # de BD como argumento visible en /proc (SEC-15).
+    entrypoint: ["/usr/bin/odoo", "-c", "/etc/odoo/odoo.conf"]
+    command: []
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      # Puente Medusa: vacíos = fail-closed (webhooks 503, outbox sin envío).
+      SUPLEIN_MEDUSA_WEBHOOK_SECRET: ${SUPLEIN_MEDUSA_WEBHOOK_SECRET:-}
+      SUPLEIN_MEDUSA_OUTBOX_URL: ${SUPLEIN_MEDUSA_OUTBOX_URL:-}
+      SUPLEIN_MEDUSA_OUTBOX_SECRET: ${SUPLEIN_MEDUSA_OUTBOX_SECRET:-}
+      # SMS de reventa: simulación salvo que se ponga 0; tope diario de envíos reales (SEC-01).
+      LABSMOBILE_DRY_RUN: ${LABSMOBILE_DRY_RUN:-1}
+      LABSMOBILE_DAILY_LIMIT: ${LABSMOBILE_DAILY_LIMIT:-300}
+    # Sin `ports`: solo Caddy lo alcanza por la red interna.
+    volumes:
+      - suplein_erp_web_data:/var/lib/odoo
+      - ./config:/etc/odoo:ro
+      - ./custom_addons:/mnt/extra-addons:ro
+      - ./oca_addons:/mnt/oca-addons:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    mem_limit: 2500m
+    pids_limit: 300
+    networks: [interna]
+
+  caddy:
+    <<: *endurecido
+    image: caddy:2
+    container_name: suplein-erp-caddy
+    depends_on: [odoo]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - suplein_erp_caddy_data:/data
+      - suplein_erp_caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    pids_limit: 100
+    networks: [interna]
+
+networks:
+  interna:
+    name: suplein-erp-prod
+
+volumes:
+  suplein_erp_pg_data:
+    name: suplein_erp_pg_data
+  suplein_erp_web_data:
+    name: suplein_erp_web_data
+  suplein_erp_caddy_data:
+    name: suplein_erp_caddy_data
+  suplein_erp_caddy_config:
+    name: suplein_erp_caddy_config

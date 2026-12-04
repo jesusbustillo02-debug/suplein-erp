@@ -148,7 +148,7 @@ class SaleOrder(models.Model):
                 info["saldo"], fmt_cop(info["tope_cop"])))
         aplicados = self._suplein_puntos_normalizar(min(puntos, info["max_puntos"]))
         valor = Mov._puntos_a_cop(aplicados, self.company_id)
-        mov = Mov.create({
+        mov = Mov._suplein_crear_interno({
             "partner_id": self.partner_id.commercial_partner_id.id,
             "sale_order_id": self.id,
             "company_id": self.company_id.id,
@@ -175,7 +175,7 @@ class SaleOrder(models.Model):
         revertidos = Mov
         for order in self.filtered(lambda o: o._suplein_puntos_canje()[1]):
             canje = order._suplein_puntos_canje()[0]
-            revertidos |= Mov.create({
+            revertidos |= Mov._suplein_crear_interno({
                 "partner_id": canje.partner_id.id,
                 "sale_order_id": order.id,
                 "company_id": canje.company_id.id,
@@ -198,7 +198,7 @@ class SaleOrder(models.Model):
                               ("puntos", ">", 0)])
         ya = set(Mov.search([("tipo", "=", "anulacion"),
                              ("sale_order_id", "in", self.ids)]).sale_order_id.ids)
-        return Mov.create([{
+        return Mov._suplein_crear_interno([{
             "partner_id": compra.partner_id.id,
             "sale_order_id": compra.sale_order_id.id,
             "company_id": compra.company_id.id,
