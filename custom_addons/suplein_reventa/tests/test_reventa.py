@@ -4,10 +4,13 @@ from datetime import datetime, time, timedelta
 from unittest.mock import MagicMock, patch
 
 import requests
+from lxml import etree
+from psycopg2 import IntegrityError
 
 from odoo import fields
-from odoo.exceptions import UserError
-from odoo.tests import TransactionCase, tagged
+from odoo.exceptions import UserError, ValidationError
+from odoo.tests import Form, TransactionCase, tagged
+from odoo.tools import mute_logger
 
 
 @tagged("post_install", "-at_install")
@@ -181,6 +184,73 @@ class TestSupleinReventa(TransactionCase):
         order = self._order([(self.product, 2), (self.service, 1)])
         self.Seg._sync_from_sales()
         self.assertFalse(self.Seg.search([("sale_order_id", "=", order.id)]))
+
+    # --- 3b. Casilla «Número de servicios»: fuente única, 0 excluye, sin negativos ---
+    def test_create_product_with_servings_drives_calculation(self):
+        """Producto creado desde el formulario con 45 servicios: la venta confirmada genera el
+        seguimiento con 45 servicios por unidad y 2 × 45 = 90 días."""
+        form = Form(self.env["product.template"])
+        form.name = "Proteína prueba 45 servicios"
+        form.type = "consu"
+        form.is_storable = True
+        form.suplein_servings_per_unit = 45
+        tmpl = form.save()
+        self.assertEqual(tmpl.suplein_servings_per_unit, 45)
+        product = tmpl.product_variant_id
+        self.assertEqual(product.suplein_servings_effective, 45)
+        order = self._order([(product, 2)])
+        seg = self.Seg.search([("sale_order_id", "=", order.id)])
+        self.assertEqual(len(seg), 1)
+        self.assertEqual(seg.servicios_por_unidad, 45)
+        self.assertEqual(seg.servicios_comprados, 90)
+        self.assertEqual(seg.dias_consumo_estimados, 90)
+        self.assertEqual(seg.fecha_fin_estimada, self.today + timedelta(days=90))
+
+    def test_product_created_with_zero_servings_not_tracked(self):
+        tmpl = self.env["product.template"].create({
+            "name": "Shaker prueba", "type": "consu", "is_storable": True,
+            "suplein_servings_per_unit": 0})
+        self.assertEqual(tmpl.suplein_servings_per_unit, 0)   # 0 explícito no se pisa con 30
+        product = tmpl.product_variant_id
+        self.assertEqual(product.suplein_servings_effective, 0)
+        order = self._order([(product, 3), (self.product, 1)])
+        segs = self.Seg.search([("sale_order_id", "=", order.id)])
+        self.assertEqual(segs.product_id, self.product)       # solo el producto con servicios
+        self.Seg._sync_from_sales()
+        self.assertFalse(self.Seg.search([("product_id", "=", product.id)]))
+
+    def test_draft_order_with_servings_not_tracked(self):
+        order = self._order([(self.product, 1)], confirm=False)
+        self.Seg._registrar_desde_ordenes(order)
+        self.assertFalse(self.Seg.search([("sale_order_id", "=", order.id)]))
+
+    def test_negative_servings_rejected(self):
+        # Al crear, el CHECK de la BD lo bloquea antes que la validación Python.
+        with self.assertRaises(IntegrityError), mute_logger("odoo.sql_db"), \
+                self.cr.savepoint():
+            self.env["product.template"].create({
+                "name": "Negativo", "type": "consu", "is_storable": True,
+                "suplein_servings_per_unit": -5})
+        with self.assertRaises(ValidationError):
+            self.product.product_tmpl_id.suplein_servings_per_unit = -1
+        with self.assertRaises(ValidationError):
+            self.product.suplein_servings_per_unit_variant = -10
+        self.assertEqual(self.product.suplein_servings_effective, 60)
+
+    def test_servings_field_visible_in_product_views(self):
+        """La casilla está en «Información general» (plantilla y variante) y en las listas."""
+        def arch(model, view_type):
+            return etree.fromstring(self.env[model].get_view(view_type=view_type)["arch"])
+        for model in ("product.template", "product.product"):
+            form = arch(model, "form")
+            self.assertTrue(form.xpath("//page[@name='general_information']"
+                                       "//field[@name='suplein_servings_per_unit']"), model)
+        self.assertTrue(arch("product.template", "list").xpath(
+            "//field[@name='suplein_servings_per_unit']"))
+        self.assertTrue(arch("product.product", "list").xpath(
+            "//field[@name='suplein_servings_effective']"))
+        seg_form = arch("suplein.reventa.seguimiento", "form")
+        self.assertTrue(seg_form.xpath("//field[@name='servicios_por_unidad']"))
 
     def test_sync_ignores_finished_purchases(self):
         vieja = self._order([(self.product, 1)], dias_atras=90)       # se acabó hace 30 días

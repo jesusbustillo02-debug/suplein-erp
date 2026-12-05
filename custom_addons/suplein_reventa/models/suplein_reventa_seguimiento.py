@@ -69,7 +69,10 @@ class SupleinReventaSeguimiento(models.Model):
                                       digits="Product Unit of Measure")
 
     servicios_por_unidad = fields.Integer(related="product_id.suplein_servings_effective",
-                                          string="Número de servicios")
+                                          string="Número de servicios",
+                                          help="Servicios por unidad (casilla «Número de "
+                                               "servicios» del producto o de su variante) "
+                                               "usados para calcular este seguimiento.")
 
     # Compra anterior del mismo cliente y producto (por fecha_compra, id). La mantiene
     # _enlazar_compras_previas() al crear, modificar o borrar seguimientos.

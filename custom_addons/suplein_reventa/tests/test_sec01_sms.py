@@ -68,6 +68,8 @@ class TestSec01Sms(HttpCase):
     def test_sec01_tope_diario(self):
         self.env["ir.config_parameter"].set_param("suplein_reventa.labsmobile_daily_limit", "2")
         Cupo = self.env["suplein.labsmobile.cupo"]
+        # Parte de un cupo vacío aunque hoy ya se hayan enviado SMS reales (se revierte al final).
+        Cupo.sudo().search([]).unlink()
         with patch(POST, return_value=_resp()) as post:
             resultados = [self.Svc._send_sms("573001234567", "n%s" % i) for i in range(3)]
             self.assertEqual([r["ok"] for r in resultados], [True, True, False])

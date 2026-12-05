@@ -5,15 +5,39 @@
         <field name="model">product.template</field>
         <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//page[@name='sales']" position="inside">
-                <group string="Consumo y reventa (SUPLEIN)" name="suplein_reventa">
-                    <group>
-                        <field name="suplein_servings_per_unit"/>
-                        <div colspan="2" class="text-muted">
-                            1 servicio = 1 día de consumo. Con 0 el producto no genera seguimiento de reventa.
-                        </div>
-                    </group>
-                </group>
+            <!-- Casilla principal en "Información general" (creación y edición). -->
+            <xpath expr="//page[@name='general_information']//group[@name='group_general']" position="inside">
+                <field name="suplein_servings_per_unit" invisible="type == 'service'"
+                       decoration-muted="suplein_servings_per_unit == 0"/>
+                <div colspan="2" class="text-muted small" invisible="type == 'service'">
+                    Lo usa Reventa: 1 servicio = 1 día de consumo. Con 0 el producto no genera seguimiento.
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Columna en la lista de productos: ver rápido cuáles tienen servicios y cuáles están en 0. -->
+    <record id="product_template_tree_view_suplein_reventa" model="ir.ui.view">
+        <field name="name">product.template.list.suplein.reventa</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='default_code']" position="after">
+                <field name="suplein_servings_per_unit" optional="show"
+                       decoration-muted="suplein_servings_per_unit == 0"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Columna en la lista de variantes: valor efectivo que usa el cálculo. -->
+    <record id="product_product_tree_view_suplein_reventa" model="ir.ui.view">
+        <field name="name">product.product.list.suplein.reventa</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_product_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='default_code']" position="after">
+                <field name="suplein_servings_effective" optional="show"
+                       decoration-muted="suplein_servings_effective == 0"/>
             </xpath>
         </field>
     </record>
@@ -25,8 +49,8 @@
         <field name="inherit_id" ref="product.product_normal_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='suplein_servings_per_unit']" position="after">
-                <field name="suplein_servings_per_unit_variant"/>
-                <field name="suplein_servings_effective"/>
+                <field name="suplein_servings_per_unit_variant" invisible="type == 'service'"/>
+                <field name="suplein_servings_effective" invisible="type == 'service'"/>
             </xpath>
         </field>
     </record>
