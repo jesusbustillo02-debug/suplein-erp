@@ -13,6 +13,8 @@ Reglas (CLAUDE.md §3.1):
 - Alcance: productos activos y vendibles (`sale_ok`) con SKU y `suplein_publicar_web` (marcado por
   defecto en todo producto almacenable; excluye servicios, HIST-*, el descuento por puntos y envíos).
 - Precio = `list_price + price_extra` (precio final al público, COP entero). Nunca se suma IVA.
+- Promoción: `suplein_promo_price` (+ `price_extra`) vigente si > 0 y sin fecha límite o con `suplein_promo_end_date`
+  futura; se publica como `promo_price_cop` / `promo_ends_at` (ISO UTC) o `null`. El cron detecta el vencimiento.
 - Solo lee stock: jamás escribe en `stock.quant`, movimientos ni ventas.
 - Todo se ejecuta como el usuario técnico del puente (`with_user`), nunca con `sudo()`.
 """
@@ -44,6 +46,9 @@ class SupleinMedusaCatalogSnapshot(models.Model):
     publicado = fields.Boolean(string="Publicado en web", readonly=True)
     stock_publicado = fields.Integer(string="Stock publicado", readonly=True)
     precio_publicado = fields.Integer(string="Precio base publicado (COP)", readonly=True)
+    promo_publicada = fields.Integer(string="Promoción publicada (COP)", readonly=True,
+                                     help="Precio en promoción publicado; 0 = sin promoción vigente al encolar.")
+    promo_fin_publicada = fields.Datetime(string="Promoción publicada hasta", readonly=True)
     revision = fields.Integer(string="Revisión", readonly=True, default=0,
                               help="Aumenta en 1 cada vez que se encola un cambio para este SKU.")
     last_outbox_id = fields.Many2one("suplein.medusa.outbox", string="Último evento encolado",
@@ -139,6 +144,18 @@ class SupleinMedusaCatalogSnapshot(models.Model):
         """Precio base regular publicado (precio final al público, COP entero; nunca suma IVA)."""
         return int(float_round(product.list_price + product.price_extra, precision_digits=0))
 
+    @api.model
+    def _promo_vigente(self, product, now=None):
+        """Promoción vigente del producto: (precio COP entero, vence UTC naive o False); (0, False) si
+        no hay o ya venció. Precio = `suplein_promo_price` + `price_extra` (mantiene el descuento en
+        variantes con extra); `list_price` regular no se toca."""
+        tmpl = product.product_tmpl_id
+        if not tmpl._suplein_promo_vigente(now):
+            return 0, False
+        fin = tmpl.suplein_promo_end_date
+        precio = int(float_round(tmpl.suplein_promo_price + product.price_extra, precision_digits=0))
+        return precio, (fin.replace(microsecond=0) if fin else False)
+
     # ------------------------------------------------------------------
     # Detección de cambios y encolado
     # ------------------------------------------------------------------
@@ -180,19 +197,23 @@ class SupleinMedusaCatalogSnapshot(models.Model):
                             len(sin_sku), sin_sku.ids[:20])
 
         disponibles = self._calcular_disponible_web(publicables, company, ubicaciones)
-        deseado = {p.default_code: (p, disponibles[p.id], self._precio_base(p)) for p in publicables}
+        ahora = fields.Datetime.now()
+        deseado = {p.default_code: (p, disponibles[p.id], self._precio_base(p),
+                                    self._promo_vigente(p, ahora)) for p in publicables}
         por_sku = {f.sku: f for f in fotos}
 
         stats = {"omitido": False, "evaluados": len(deseado), "encolados": 0, "sin_cambio": 0,
                  "retirados": 0, "sin_sku": len(sin_sku)}
         for sku in sorted(deseado):
-            product, stock, precio = deseado[sku]
+            product, stock, precio, (promo, promo_fin) = deseado[sku]
             foto = por_sku.get(sku)
             if (not forzar and foto and foto.publicado and foto.stock_publicado == stock
-                    and foto.precio_publicado == precio and foto.product_id == product):
+                    and foto.precio_publicado == precio and foto.product_id == product
+                    and foto.promo_publicada == promo
+                    and (foto.promo_fin_publicada or False) == promo_fin):
                 stats["sin_cambio"] += 1
                 continue
-            self._encolar_cambio(foto, sku, product, company, True, stock, precio)
+            self._encolar_cambio(foto, sku, product, company, True, stock, precio, promo, promo_fin)
             stats["encolados"] += 1
         for sku in sorted(set(por_sku) - set(deseado)):
             foto = por_sku[sku]
@@ -208,7 +229,8 @@ class SupleinMedusaCatalogSnapshot(models.Model):
         return stats
 
     @api.model
-    def _encolar_cambio(self, foto, sku, product, company, publicado, stock, precio):
+    def _encolar_cambio(self, foto, sku, product, company, publicado, stock, precio,
+                       promo=0, promo_fin=False):
         revision = (foto.revision if foto else 0) + 1
         payload = {
             "sku": sku,
@@ -217,12 +239,17 @@ class SupleinMedusaCatalogSnapshot(models.Model):
             # `price` se conserva por compatibilidad; `price_cop` es el nombre explícito (list_price).
             "price": precio,
             "price_cop": precio,
+            # Promoción vigente (entero COP) o null; `price_cop` sigue siendo el precio regular.
+            "promo_price_cop": promo or None,
+            "promo_ends_at": (promo_fin.strftime("%Y-%m-%dT%H:%M:%SZ")
+                              if promo and promo_fin else None),
             "currency": "COP",
             "location": ALCANCE_STOCK,
             "revision": revision,
         }
-        dedupe_key = "catalog:%s:r%s:s%s:p%s:%s" % (sku, revision, stock, precio,
-                                                    "pub" if publicado else "unpub")
+        dedupe_key = "catalog:%s:r%s:s%s:p%s%s:%s" % (
+            sku, revision, stock, precio, ":q%s" % promo if promo else "",
+            "pub" if publicado else "unpub")
         Outbox = self.env["suplein.medusa.outbox"]
         evento = Outbox._encolar(EVENT_TYPE_CATALOGO, dedupe_key, payload)
         # Las revisiones anteriores aún no enviadas quedan obsoletas: Medusa solo necesita la última.
@@ -240,6 +267,8 @@ class SupleinMedusaCatalogSnapshot(models.Model):
             "publicado": publicado,
             "stock_publicado": stock,
             "precio_publicado": precio,
+            "promo_publicada": promo or 0,
+            "promo_fin_publicada": promo_fin or False,
             "revision": revision,
             "last_outbox_id": evento.id,
             "last_change_at": fields.Datetime.now(),

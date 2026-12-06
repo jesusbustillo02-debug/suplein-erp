@@ -73,3 +73,71 @@ class ProductTemplate(models.Model):
                      len(a_marcar), len(a_desmarcar))
         return {"total": len(templates), "publicables": len(publicados),
                 "marcadas": len(a_marcar), "desmarcadas": len(a_desmarcar)}
+
+
+class ProductTemplatePromo(models.Model):
+    """Precio en promoción con fecha límite, publicado hacia Medusa como `promo_price_cop`."""
+    _inherit = "product.template"
+
+    suplein_promo_price = fields.Monetary(
+        string="Precio en promoción", currency_field="currency_id", default=0.0,
+        help="Precio promocional al público en COP (IVA incluido si aplica; nunca se suma IVA). "
+             "Opcional: vacío o 0 = sin promoción. Debe ser estrictamente menor que el precio de "
+             "venta. Se publica en la web como `promo_price_cop`; el precio regular "
+             "(`price_cop`) no cambia. Sin fecha límite la promoción es indefinida.")
+    suplein_promo_end_date = fields.Datetime(
+        string="Promoción activa hasta",
+        help="Fecha y hora límite de la promoción. Vacía = promoción indefinida (solo vale si hay "
+             "precio en promoción; una fecha sin precio no se admite). Al pasar la fecha la web "
+             "vuelve al precio regular automáticamente (revisión cada 10 minutos).")
+    suplein_promo_activa = fields.Boolean(
+        string="Promoción vigente", compute="_compute_suplein_promo_activa",
+        help="Precio en promoción mayor que 0 y fecha límite vacía o aún no vencida.")
+
+    def _suplein_promo_vigente(self, now=None):
+        """True si la promoción está vigente ahora (precio > 0 y sin fecha o fecha futura)."""
+        self.ensure_one()
+        now = now or fields.Datetime.now()
+        return (self.suplein_promo_price or 0) > 0 and (
+            not self.suplein_promo_end_date or self.suplein_promo_end_date > now)
+
+    def _compute_suplein_promo_activa(self):
+        now = fields.Datetime.now()
+        for tmpl in self:
+            tmpl.suplein_promo_activa = tmpl._suplein_promo_vigente(now)
+
+    @api.constrains("suplein_promo_price", "suplein_promo_end_date", "list_price")
+    def _check_suplein_promo(self):
+        for tmpl in self:
+            promo = tmpl.suplein_promo_price or 0
+            if promo < 0:
+                raise ValidationError(_(
+                    "El precio en promoción de «%s» no puede ser negativo.", tmpl.display_name))
+            if promo > 0 and promo >= tmpl.list_price:
+                raise ValidationError(_(
+                    "El precio en promoción de «%(name)s» (%(promo)s) debe ser menor que el precio "
+                    "de venta (%(price)s).", name=tmpl.display_name, promo=promo,
+                    price=tmpl.list_price))
+            if tmpl.suplein_promo_end_date and promo <= 0:
+                raise ValidationError(_(
+                    "«%s» tiene fecha límite de promoción pero no precio en promoción: "
+                    "defina el precio o borre la fecha.", tmpl.display_name))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        templates = super().create(vals_list)
+        if any(v.get("suplein_promo_price") or v.get("suplein_promo_end_date") for v in vals_list):
+            templates._suplein_sync_promo()
+        return templates
+
+    def write(self, vals):
+        res = super().write(vals)
+        if "suplein_promo_price" in vals or "suplein_promo_end_date" in vals:
+            self._suplein_sync_promo()
+        return res
+
+    def _suplein_sync_promo(self):
+        """Encola de inmediato el cambio de promoción (el cron de 10 min cubre cualquier fallo y
+        los vencimientos). Nunca bloquea la edición del producto."""
+        products = self.with_context(active_test=False).product_variant_ids
+        self.env["suplein.medusa.catalog.snapshot"]._sincronizar_desde_inventario(products.ids)

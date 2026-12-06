@@ -11,6 +11,8 @@
                 <field name="publicado" widget="boolean"/>
                 <field name="stock_publicado" sum="Total"/>
                 <field name="precio_publicado"/>
+                <field name="promo_publicada" optional="show"/>
+                <field name="promo_fin_publicada" optional="hide"/>
                 <field name="revision" optional="show"/>
                 <field name="last_change_at"/>
                 <field name="last_outbox_id" optional="hide"/>
@@ -34,6 +36,8 @@
                             <field name="publicado"/>
                             <field name="stock_publicado"/>
                             <field name="precio_publicado"/>
+                            <field name="promo_publicada"/>
+                            <field name="promo_fin_publicada" invisible="not promo_publicada"/>
                         </group>
                         <group>
                             <field name="revision"/>

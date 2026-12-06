@@ -252,6 +252,7 @@ class TestSnapshotIncremental(CatalogoCommon):
         self.assertEqual(ev1.dedupe_key, "catalog:TEST-BR-SNAP:r1:s10:p50000:pub")
         self.assertEqual(json.loads(ev1.payload_json), {
             "sku": "TEST-BR-SNAP", "publish": True, "available": 10, "price": 50000, "price_cop": 50000,
+            "promo_price_cop": None, "promo_ends_at": None,
             "currency": "COP", "location": "all_internal", "revision": 1})
         foto = self._foto("TEST-BR-SNAP")
         self.assertEqual((foto.stock_publicado, foto.precio_publicado, foto.revision, foto.publicado),
