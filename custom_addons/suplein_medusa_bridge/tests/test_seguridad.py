@@ -148,7 +148,7 @@ class TestSec08CuerpoLimitado(HttpCase):
 
     def test_sec08_todas_las_rutas_limitan_el_cuerpo(self):
         rutas = [m for m in vars(SupleinMedusaBridgeController).values() if hasattr(m, "original_routing")]
-        self.assertEqual(len(rutas), 6)
+        self.assertEqual(len(rutas), 7)
         for metodo in rutas:
             self.assertEqual(metodo.original_routing.get("max_content_length"), MAX_LECTURA_BYTES,
                              metodo.__name__)

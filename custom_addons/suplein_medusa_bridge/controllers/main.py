@@ -14,11 +14,14 @@ manual (p. ej. posible contacto duplicado; Medusa puede reintentar más tarde) �
 import hashlib
 import json
 import logging
+import re
+from datetime import datetime, timezone
 
 from psycopg2 import OperationalError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from odoo import http
+from odoo.exceptions import ValidationError
 from odoo.http import request
 
 from ..bridge_security import ENV_WEBHOOK_SECRET, BridgeAuthError, get_secret, verify_request
@@ -34,6 +37,40 @@ MAX_BODY_BYTES = 64 * 1024
 MAX_LECTURA_BYTES = MAX_BODY_BYTES + 1
 BRIDGE_USER_XMLID = "suplein_medusa_bridge.user_medusa_bridge"
 HTTP_POR_STATUS = {"procesado": 200, "duplicado": 200, "revision": 409, "error": 500}
+SKU_RE = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
+MAX_PRECIO_COP = 10 ** 9
+
+
+def _normalizar_promo(data):
+    """Valida el cuerpo de `catalog/promo` -> (sku, precio entero o None, datetime UTC naive o None)."""
+    if not isinstance(data, dict):
+        raise ValueError("payload")
+    sku = data.get("sku")
+    if not isinstance(sku, str) or not SKU_RE.match(sku):
+        raise ValueError("sku")
+    if "promo_price_cop" not in data:
+        raise ValueError("promo_price_cop")
+    precio = data["promo_price_cop"]
+    if isinstance(precio, bool) or not (precio is None or isinstance(precio, (int, float))):
+        raise ValueError("promo_price_cop")
+    if precio is not None:
+        if isinstance(precio, float) and not precio.is_integer():
+            raise ValueError("promo_price_cop")
+        precio = int(precio)
+        if precio < 0 or precio > MAX_PRECIO_COP:
+            raise ValueError("promo_price_cop")
+    fin = data.get("promo_ends_at")
+    if fin is not None:
+        if not isinstance(fin, str) or len(fin) > 40:
+            raise ValueError("promo_ends_at")
+        try:
+            fin = datetime.fromisoformat(fin.strip().replace("Z", "+00:00").replace("z", "+00:00"))
+        except ValueError:
+            raise ValueError("promo_ends_at") from None
+        if fin.tzinfo is not None:
+            fin = fin.astimezone(timezone.utc).replace(tzinfo=None)
+        fin = fin.replace(microsecond=0)
+    return sku, precio, fin
 
 
 def _json(status, payload):
@@ -162,3 +199,45 @@ class SupleinMedusaBridgeController(http.Controller):
                 csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_release(self, **kwargs):
         return self._atender_puntos(normalizar_liberacion, "_api_liberar")
+
+    # ------------------------------------------------------------------
+    # Promoción editada en Medusa Admin: Medusa -> Odoo, sin bucle hacia la cola de salida.
+    # ------------------------------------------------------------------
+    @http.route("/suplein/medusa/v1/catalog/promo", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def catalog_promo(self, **kwargs):
+        raw, error = self._leer_y_autenticar()
+        if error:
+            return error
+        try:
+            sku, precio, fin = _normalizar_promo(json.loads(raw.decode("utf-8")))
+        except (UnicodeDecodeError, ValueError):
+            return _json(400, {"ok": False, "error": "invalid_payload"})
+        if not precio and fin:
+            return _json(400, {"ok": False, "error": "invalid_payload",
+                               "message": "promo_ends_at requiere promo_price_cop"})
+        bridge_user = request.env.ref(BRIDGE_USER_XMLID, raise_if_not_found=False)
+        if not bridge_user:
+            _logger.error("Puente Medusa: falta el usuario técnico %s.", BRIDGE_USER_XMLID)
+            return _json(503, {"ok": False, "error": "unavailable"})
+        Product = request.env["product.product"].with_user(bridge_user)
+        Product = Product.with_context(allowed_company_ids=[Product.env.user.company_id.id])
+        product = Product.search([("default_code", "=", sku)], limit=1)
+        if not product:
+            return _json(404, {"ok": False, "error": "sku_not_found"})
+        if product.type == "service":
+            return _json(400, {"ok": False, "error": "invalid_payload",
+                               "message": "Los servicios no admiten precio en promoción"})
+        try:
+            with request.env.cr.savepoint():
+                aplicado = product.product_tmpl_id._suplein_aplicar_promo_medusa(product, precio, fin)
+        except ValidationError as exc:
+            return _json(400, {"ok": False, "error": "invalid_payload",
+                               "message": str(exc.args[0])[:300]})
+        except Exception as exc:  # noqa: BLE001 - respuesta genérica, detalle solo en el log interno
+            if isinstance(exc, OperationalError):
+                raise  # conflictos de concurrencia: Odoo reintenta la petición completa
+            _logger.error("Puente Medusa: error interno en catalog/promo (%s).", type(exc).__name__)
+            return _json(500, {"ok": False, "error": "internal_error"})
+        _logger.info("Puente Medusa: promo aplicada a %s desde Medusa.", sku)
+        return _json(200, dict(aplicado, ok=True, sku=sku))

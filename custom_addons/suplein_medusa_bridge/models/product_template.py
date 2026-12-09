@@ -17,6 +17,7 @@ from odoo.exceptions import ValidationError
 _logger = logging.getLogger(__name__)
 
 SKU_PREFIJOS_EXCLUIDOS = ("HIST-", "ENVIO-")
+CTX_SKIP_OUTBOX = "suplein_skip_medusa_outbox"
 SKUS_EXCLUIDOS = frozenset({"SUPLEIN-PUNTOS-DESCUENTO", "SUPLEIN-PREMIUM-ANUAL"})
 
 
@@ -138,6 +139,64 @@ class ProductTemplatePromo(models.Model):
 
     def _suplein_sync_promo(self):
         """Encola de inmediato el cambio de promoción (el cron de 10 min cubre cualquier fallo y
-        los vencimientos). Nunca bloquea la edición del producto."""
+        los vencimientos). Nunca bloquea la edición del producto. Con el contexto
+        `suplein_skip_medusa_outbox` no encola: el cambio vino de Medusa y quien lo aplicó ya
+        actualiza la foto del catálogo (evita devolverle a Medusa lo que ella misma acaba de fijar)."""
+        if self.env.context.get(CTX_SKIP_OUTBOX):
+            return
         products = self.with_context(active_test=False).product_variant_ids
         self.env["suplein.medusa.catalog.snapshot"]._sincronizar_desde_inventario(products.ids)
+
+    def _suplein_aplicar_promo_medusa(self, product, promo_price_cop, promo_ends_at):
+        """Aplica una promoción decidida en Medusa Admin (`promo_price_cop`: entero COP del SKU o None;
+        `promo_ends_at`: datetime UTC naive o None) sin devolvérsela a Medusa.
+
+        `promo_price_cop` es el precio publicado de la variante (`suplein_promo_price` + `price_extra`),
+        así que se resta el extra para guardar el valor de la plantilla. El usuario técnico no tiene
+        permiso de escritura sobre productos (mínimo privilegio): la escritura usa un `sudo()` acotado
+        a estos dos campos, solo tras validar y solo sobre el producto del SKU autenticado por HMAC.
+        """
+        self.ensure_one()
+        if product.product_tmpl_id != self:
+            raise ValidationError(_("La variante no pertenece a la plantilla."))
+        if self.type == "service":
+            raise ValidationError(_("Los servicios no admiten precio en promoción."))
+        promo = int(promo_price_cop or 0)
+        extra = int(round(product.price_extra))
+        if promo < 0:
+            raise ValidationError(_("El precio en promoción no puede ser negativo."))
+        if promo == 0 and promo_ends_at:
+            raise ValidationError(_("No se admite fecha límite de promoción sin precio en promoción."))
+        if promo > 0:
+            promo_tmpl = promo - extra
+            precio_regular = int(round(self.list_price)) + extra
+            if promo_tmpl <= 0 or promo >= precio_regular:
+                raise ValidationError(_(
+                    "El precio en promoción (%(promo)s) debe ser mayor que 0 y estrictamente menor "
+                    "que el precio de venta (%(price)s).", promo=promo, price=precio_regular))
+            vals = {"suplein_promo_price": promo_tmpl, "suplein_promo_end_date": promo_ends_at or False}
+        else:
+            vals = {"suplein_promo_price": 0.0, "suplein_promo_end_date": False}
+
+        Snapshot = self.env["suplein.medusa.catalog.snapshot"]
+        # Con eventos de catálogo de este SKU aún sin enviar, estos llevarían la promoción vieja y
+        # pisarían el cambio de Medusa: se deja que la sincronización normal encole una revisión nueva.
+        pendientes = self.env["suplein.medusa.outbox"].search_count([
+            ("event_type", "=", "catalog.sku.updated"), ("state", "in", ("pendiente", "error")),
+            ("dedupe_key", "=like", "catalog:%s:r%%" % product.default_code)])
+        self.sudo().with_context(**{CTX_SKIP_OUTBOX: True}).write(vals)
+        product.invalidate_recordset()
+        if not pendientes:
+            foto = Snapshot.search([("sku", "=", product.default_code)], limit=1)
+            if foto and foto.publicado:
+                vigente, fin = Snapshot._promo_vigente(product)
+                foto.write({"promo_publicada": vigente, "promo_fin_publicada": fin})
+        # Variantes hermanas (otro `price_extra`) o caso con pendientes: encola solo lo que cambió.
+        Snapshot._sincronizar_desde_inventario(
+            self.with_context(active_test=False).product_variant_ids.ids)
+        return {
+            "promo_price_cop": promo or None,
+            "promo_ends_at": (promo_ends_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+                              if promo and promo_ends_at else None),
+            "price_cop": Snapshot._precio_base(product),
+        }
