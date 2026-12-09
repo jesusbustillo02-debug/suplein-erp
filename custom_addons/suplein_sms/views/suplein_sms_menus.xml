@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_sms_root" name="SMS Marketing" sequence="91"
+              groups="sales_team.group_sale_salesman"/>
+    <menuitem id="menu_sms_dashboard" name="Dashboard" parent="menu_sms_root" sequence="10"
+              groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_sms_summary" name="Resumen" parent="menu_sms_dashboard" sequence="10"
+              action="sms_dashboard_action" groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_sms_analysis" name="Métricas" parent="menu_sms_dashboard" sequence="20"
+              action="sms_log_analysis_action" groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_sms_campaigns" name="Campañas" parent="menu_sms_root" sequence="20"
+              action="sms_campaign_action" groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_sms_templates" name="Plantillas" parent="menu_sms_root" sequence="30"
+              action="sms_template_action"/>
+    <menuitem id="menu_sms_logs" name="Historial de envíos" parent="menu_sms_root" sequence="40"
+              action="sms_log_action"/>
+</odoo>

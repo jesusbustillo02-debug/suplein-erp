@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sms_campaign_view_list" model="ir.ui.view">
+        <field name="name">suplein.sms.campaign.list</field>
+        <field name="model">suplein.sms.campaign</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="state" widget="badge" decoration-info="state == 'scheduled'"
+                       decoration-warning="state == 'sending'" decoration-success="state == 'done'"/>
+                <field name="scheduled_date"/>
+                <field name="sent_count"/>
+                <field name="dry_run_count"/>
+                <field name="failed_count"/>
+                <field name="pending_count"/>
+            </list>
+        </field>
+    </record>
+    <record id="sms_campaign_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.campaign.form</field>
+        <field name="model">suplein.sms.campaign</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_launch" type="object" string="Lanzar" class="btn-primary"
+                            invisible="state != 'draft'"
+                            confirm="Se enviarán SMS a los destinatarios elegibles. ¿Continuar?"/>
+                    <button name="action_cancel" type="object" string="Cancelar campaña"
+                            invisible="state not in ('draft', 'scheduled', 'sending')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,sending,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name" placeholder="Nombre de la campaña"/></h1></div>
+                    <div class="alert alert-info" role="status" invisible="state not in ('draft', 'scheduled')">
+                        <field name="eligible_count" class="fw-bold"/> destinatarios elegibles;
+                        <field name="excluded_count"/> excluidos (sin celular válido, repetidos o sin permiso).
+                    </div>
+                    <group>
+                        <group string="Audiencia">
+                            <field name="audience_mode" widget="radio" readonly="state != 'draft'"/>
+                            <field name="partner_ids" widget="many2many_tags" readonly="state != 'draft'"
+                                   invisible="audience_mode != 'manual'"/>
+                            <field name="category_ids" widget="many2many_tags" readonly="state != 'draft'"
+                                   invisible="audience_mode != 'tag'"/>
+                            <field name="segment" readonly="state != 'draft'"
+                                   invisible="audience_mode != 'segment'" required="audience_mode == 'segment'"/>
+                        </group>
+                        <group string="Envío">
+                            <field name="template_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                            <field name="scheduled_date" readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <field name="body" readonly="state != 'draft'" placeholder="Hola {primer_nombre}, ..."/>
+                    <group invisible="state == 'draft'">
+                        <group>
+                            <field name="sent_count"/>
+                            <field name="dry_run_count"/>
+                        </group>
+                        <group>
+                            <field name="failed_count"/>
+                            <field name="pending_count"/>
+                        </group>
+                    </group>
+                    <field name="log_ids" readonly="1" invisible="state == 'draft'">
+                        <list>
+                            <field name="partner_id"/>
+                            <field name="phone"/>
+                            <field name="state"/>
+                            <field name="date_sent"/>
+                            <field name="error"/>
+                        </list>
+                    </field>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="sms_campaign_action" model="ir.actions.act_window">
+        <field name="name">Campañas</field>
+        <field name="res_model">suplein.sms.campaign</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

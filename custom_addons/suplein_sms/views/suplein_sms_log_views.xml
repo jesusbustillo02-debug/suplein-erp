@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sms_log_view_list" model="ir.ui.view">
+        <field name="name">suplein.sms.log.list</field>
+        <field name="model">suplein.sms.log</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" decoration-danger="state == 'failed'">
+                <field name="date_sent"/>
+                <field name="partner_id"/>
+                <field name="phone"/>
+                <field name="origin"/>
+                <field name="campaign_id"/>
+                <field name="template_id" optional="show"/>
+                <field name="state"/>
+                <field name="body" optional="show"/>
+                <field name="error" optional="show"/>
+                <field name="user_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="sms_log_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.log.form</field>
+        <field name="model">suplein.sms.log</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="partner_id"/>
+                            <field name="phone"/>
+                            <field name="origin"/>
+                            <field name="campaign_id"/>
+                            <field name="template_id"/>
+                        </group>
+                        <group>
+                            <field name="state"/>
+                            <field name="date_sent"/>
+                            <field name="error"/>
+                            <field name="user_id"/>
+                        </group>
+                    </group>
+                    <field name="body"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="sms_log_view_search" model="ir.ui.view">
+        <field name="name">suplein.sms.log.search</field>
+        <field name="model">suplein.sms.log</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="phone"/>
+                <field name="campaign_id"/>
+                <filter name="sent" string="Enviados" domain="[('state', '=', 'sent')]"/>
+                <filter name="dry_run" string="Simulados" domain="[('state', '=', 'dry_run')]"/>
+                <filter name="failed" string="Fallidos" domain="[('state', '=', 'failed')]"/>
+                <filter name="pending" string="Pendientes" domain="[('state', '=', 'pending')]"/>
+                <separator/>
+                <filter name="date" string="Fecha de envío" date="date_sent"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="by_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="by_campaign" string="Campaña" context="{'group_by': 'campaign_id'}"/>
+                    <filter name="by_month" string="Mes" context="{'group_by': 'date_sent:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="sms_log_view_graph" model="ir.ui.view">
+        <field name="name">suplein.sms.log.graph</field>
+        <field name="model">suplein.sms.log</field>
+        <field name="arch" type="xml">
+            <graph string="SMS por fecha y estado" type="bar" stacked="1">
+                <field name="date_sent" interval="day"/>
+                <field name="state"/>
+            </graph>
+        </field>
+    </record>
+    <record id="sms_log_view_pivot" model="ir.ui.view">
+        <field name="name">suplein.sms.log.pivot</field>
+        <field name="model">suplein.sms.log</field>
+        <field name="arch" type="xml">
+            <pivot string="SMS por campaña, estado y mes">
+                <field name="campaign_id" type="row"/>
+                <field name="date_sent" interval="month" type="row"/>
+                <field name="state" type="col"/>
+            </pivot>
+        </field>
+    </record>
+    <record id="sms_log_action" model="ir.actions.act_window">
+        <field name="name">Historial de envíos</field>
+        <field name="res_model">suplein.sms.log</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="sms_log_analysis_action" model="ir.actions.act_window">
+        <field name="name">Métricas de SMS</field>
+        <field name="res_model">suplein.sms.log</field>
+        <field name="view_mode">graph,pivot,list</field>
+    </record>
+</odoo>

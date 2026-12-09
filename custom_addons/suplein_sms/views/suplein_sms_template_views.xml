@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sms_template_view_list" model="ir.ui.view">
+        <field name="name">suplein.sms.template.list</field>
+        <field name="model">suplein.sms.template</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="char_count"/>
+                <field name="segment_count"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+    <record id="sms_template_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.template.form</field>
+        <field name="model">suplein.sms.template</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <widget name="web_ribbon" title="Archivado" bg_color="text-bg-danger" invisible="active"/>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="code"/>
+                            <field name="active"/>
+                        </group>
+                        <group>
+                            <field name="char_count"/>
+                            <field name="segment_count"/>
+                        </group>
+                    </group>
+                    <field name="body" placeholder="Hola {primer_nombre}, tienes {puntos} puntos."/>
+                    <div class="text-muted">
+                        Variables: {nombre}, {primer_nombre}, {puntos}, {premium}. Al enviar se quitan
+                        tildes y emojis y el texto final se limita a 155 caracteres.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="sms_template_action" model="ir.actions.act_window">
+        <field name="name">Plantillas</field>
+        <field name="res_model">suplein.sms.template</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

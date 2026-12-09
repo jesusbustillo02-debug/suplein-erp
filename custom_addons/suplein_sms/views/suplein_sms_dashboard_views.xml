@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sms_dashboard_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.dashboard.form</field>
+        <field name="model">suplein.sms.dashboard</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet>
+                    <field name="dry_run_mode" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not dry_run_mode">
+                        Modo simulación activo: los SMS se validan pero no se entregan.
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Total enviados</div>
+                                <div class="fs-2 fw-bold"><field name="sent_count"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Tasa de éxito</div>
+                                <div class="fs-2 fw-bold"><field name="success_rate" class="oe_inline"/> %</div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Fallidos</div>
+                                <div class="fs-2 fw-bold"><field name="failed_count"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Simulados</div>
+                                <div class="fs-2 fw-bold"><field name="dry_run_count"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Pendientes</div>
+                                <div class="fs-2 fw-bold"><field name="pending_count"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="card text-center p-3">
+                                <div class="text-muted">Consumo hoy / tope</div>
+                                <div class="fs-2 fw-bold"><field name="today_used" class="oe_inline"/> / <field name="daily_limit" class="oe_inline"/></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-muted mt-3">
+                        La tasa de éxito cuenta enviados y simulados sobre todos los intentos.
+                        El consumo diario incluye los avisos de reventa.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="sms_dashboard_action" model="ir.actions.server">
+        <field name="name">Resumen SMS</field>
+        <field name="model_id" ref="model_suplein_sms_dashboard"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open()</field>
+        <field name="groups_id" eval="[(4, ref('sales_team.group_sale_manager'))]"/>
+    </record>
+</odoo>
