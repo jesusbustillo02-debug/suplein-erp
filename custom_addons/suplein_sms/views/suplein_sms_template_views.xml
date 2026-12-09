@@ -7,6 +7,7 @@
             <list>
                 <field name="name"/>
                 <field name="code"/>
+                <field name="reventa_stage" optional="hide"/>
                 <field name="char_count"/>
                 <field name="segment_count"/>
                 <field name="active" widget="boolean_toggle"/>
@@ -18,12 +19,18 @@
         <field name="model">suplein.sms.template</field>
         <field name="arch" type="xml">
             <form>
+                <header>
+                    <button name="action_restore_default" type="object" string="Restaurar texto por defecto"
+                            invisible="not reventa_stage" groups="sales_team.group_sale_manager"
+                            confirm="Se reemplazará el texto actual por el original. ¿Continuar?"/>
+                </header>
                 <sheet>
                     <widget name="web_ribbon" title="Archivado" bg_color="text-bg-danger" invisible="active"/>
                     <group>
                         <group>
                             <field name="name"/>
-                            <field name="code"/>
+                            <field name="code" readonly="reventa_stage"/>
+                            <field name="reventa_stage" readonly="1" invisible="not reventa_stage"/>
                             <field name="active"/>
                         </group>
                         <group>
@@ -33,16 +40,90 @@
                     </group>
                     <field name="body" placeholder="Hola {primer_nombre}, tienes {puntos} puntos."/>
                     <div class="text-muted">
-                        Variables: {nombre}, {primer_nombre}, {puntos}, {premium}. Al enviar se quitan
+                        Variables: <field name="variables_help" class="oe_inline"/>. Al enviar se quitan
                         tildes y emojis y el texto final se limita a 155 caracteres.
+                    </div>
+                    <div class="alert alert-info mt-3" role="status" invisible="not reventa_stage">
+                        Este es un aviso automático de reventa. Si lo archiva, se enviará el texto por
+                        defecto de reventa.
+                    </div>
+                    <group string="Vista previa con datos de ejemplo">
+                        <field name="preview" nolabel="1" colspan="2"/>
+                        <field name="preview_length"/>
+                        <field name="preview_too_long" invisible="1"/>
+                    </group>
+                    <div class="alert alert-warning" role="status" invisible="not preview_too_long">
+                        Supera 155 caracteres: el texto se recortará al enviarlo.
                     </div>
                 </sheet>
             </form>
         </field>
     </record>
+    <record id="sms_template_view_search" model="ir.ui.view">
+        <field name="name">suplein.sms.template.search</field>
+        <field name="model">suplein.sms.template</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="code"/>
+                <filter name="inactive" string="Archivadas" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- Mensajes automáticos de reventa: sin crear ni borrar -->
+    <record id="sms_reventa_view_list" model="ir.ui.view">
+        <field name="name">suplein.sms.template.reventa.list</field>
+        <field name="model">suplein.sms.template</field>
+        <field name="mode">primary</field>
+        <field name="inherit_id" ref="sms_template_view_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//list" position="attributes">
+                <attribute name="create">0</attribute>
+                <attribute name="delete">0</attribute>
+            </xpath>
+            <xpath expr="//field[@name='reventa_stage']" position="attributes">
+                <attribute name="optional">show</attribute>
+            </xpath>
+        </field>
+    </record>
+    <record id="sms_reventa_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.template.reventa.form</field>
+        <field name="model">suplein.sms.template</field>
+        <field name="mode">primary</field>
+        <field name="inherit_id" ref="sms_template_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="attributes">
+                <attribute name="create">0</attribute>
+                <attribute name="delete">0</attribute>
+                <attribute name="duplicate">0</attribute>
+            </xpath>
+        </field>
+    </record>
+
     <record id="sms_template_action" model="ir.actions.act_window">
         <field name="name">Plantillas</field>
         <field name="res_model">suplein.sms.template</field>
         <field name="view_mode">list,form</field>
+        <field name="domain">[('reventa_stage', '=', False)]</field>
+    </record>
+    <record id="sms_reventa_action" model="ir.actions.act_window">
+        <field name="name">Mensajes de Reventa</field>
+        <field name="res_model">suplein.sms.template</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('reventa_stage', '!=', False)]</field>
+        <field name="context">{'active_test': False}</field>
+    </record>
+    <record id="sms_reventa_action_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="sms_reventa_view_list"/>
+        <field name="act_window_id" ref="sms_reventa_action"/>
+    </record>
+    <record id="sms_reventa_action_form" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="sms_reventa_view_form"/>
+        <field name="act_window_id" ref="sms_reventa_action"/>
     </record>
 </odoo>

@@ -12,7 +12,8 @@ class SupleinSmsSendWizard(models.TransientModel):
     partner_id = fields.Many2one("res.partner", string="Contacto", required=True, readonly=True)
     phone = fields.Char(string="Teléfono", compute="_compute_destino")
     opt_out = fields.Boolean(compute="_compute_destino")
-    template_id = fields.Many2one("suplein.sms.template", string="Plantilla")
+    template_id = fields.Many2one("suplein.sms.template", string="Plantilla",
+                                  domain="[('reventa_stage', '=', False)]")
     body = fields.Text(string="Mensaje", required=True)
     preview = fields.Text(string="Texto final", compute="_compute_preview")
     char_count = fields.Integer(string="Caracteres", compute="_compute_preview")

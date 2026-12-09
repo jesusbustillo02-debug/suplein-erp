@@ -38,7 +38,8 @@ class SupleinSmsCampaign(models.Model):
     segment = fields.Selection(
         [("all", "Todos con teléfono válido"), ("premium", "Solo Suplein Premium"),
          ("points", "Clientes con puntos")], string="Filtro", default="all")
-    template_id = fields.Many2one("suplein.sms.template", string="Plantilla")
+    template_id = fields.Many2one("suplein.sms.template", string="Plantilla",
+                                  domain="[('reventa_stage', '=', False)]")
     body = fields.Text(string="Mensaje")
     scheduled_date = fields.Datetime(string="Programar para", copy=False)
     log_ids = fields.One2many("suplein.sms.log", "campaign_id", string="Envíos")
@@ -133,6 +134,8 @@ class SupleinSmsCampaign(models.Model):
         for rec in self:
             if rec.state != "draft":
                 raise UserError(_("Solo se puede lanzar una campaña en borrador."))
+            if rec.template_id.reventa_stage:
+                raise UserError(_("Las plantillas de reventa son solo para los avisos automáticos."))
             if not (rec.body or "").strip():
                 raise UserError(_("Escriba el mensaje o elija una plantilla."))
             malos = sms_text.placeholders_desconocidos(rec.body)

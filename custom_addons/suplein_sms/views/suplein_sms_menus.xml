@@ -12,6 +12,8 @@
               action="sms_campaign_action" groups="sales_team.group_sale_manager"/>
     <menuitem id="menu_sms_templates" name="Plantillas" parent="menu_sms_root" sequence="30"
               action="sms_template_action"/>
+    <menuitem id="menu_sms_reventa" name="Mensajes de Reventa" parent="menu_sms_root" sequence="35"
+              action="sms_reventa_action" groups="sales_team.group_sale_manager"/>
     <menuitem id="menu_sms_logs" name="Historial de envíos" parent="menu_sms_root" sequence="40"
               action="sms_log_action"/>
 </odoo>

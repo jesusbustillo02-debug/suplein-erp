@@ -5,3 +5,4 @@ from . import suplein_sms_template
 from . import suplein_sms_log
 from . import suplein_sms_campaign
 from . import suplein_sms_dashboard
+from . import suplein_reventa_seguimiento

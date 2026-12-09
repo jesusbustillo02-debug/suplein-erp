@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- noupdate: actualizar el módulo no sobrescribe los textos que edite el usuario. -->
+<odoo noupdate="1">
+    <record id="sms_template_reventa_15d" model="suplein.sms.template">
+        <field name="name">Reventa: aviso a 15 días</field>
+        <field name="code">reventa_15d</field>
+        <field name="reventa_stage">15d</field>
+        <field name="body">Hola {primer_nombre}! Tu {producto} ({servicios} servicios) se acaba en {dias}. Pide tu recompra a SUPLEIN y no pares tu progreso.</field>
+    </record>
+    <record id="sms_template_reventa_7d" model="suplein.sms.template">
+        <field name="name">Reventa: aviso a 7 días</field>
+        <field name="code">reventa_7d</field>
+        <field name="reventa_stage">7d</field>
+        <field name="body">Hola {primer_nombre}! Te quedan {dias} de {producto} ({servicios} servicios). Asegura hoy tu recompra con SUPLEIN.</field>
+    </record>
+    <record id="sms_template_reventa_0d" model="suplein.sms.template">
+        <field name="name">Reventa: aviso el día que se acaba</field>
+        <field name="code">reventa_0d</field>
+        <field name="reventa_stage">0d</field>
+        <field name="body">Hola {primer_nombre}! Hoy se acaba tu {producto} ({servicios} servicios). Escribenos y te lo reponemos con SUPLEIN.</field>
+    </record>
+</odoo>

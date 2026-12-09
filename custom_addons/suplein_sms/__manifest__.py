@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 {
     "name": "SUPLEIN SMS Marketing",
-    "summary": "Plantillas, envío individual, campañas por lotes, historial y métricas de SMS (LabsMobile)",
-    "version": "18.0.1.0.0",
+    "summary": "Plantillas, envío individual, campañas por lotes, historial, métricas y textos editables de los avisos de reventa (LabsMobile)",
+    "version": "18.0.1.1.0",
     "category": "Marketing",
     "author": "SUPLEIN",
     "license": "LGPL-3",
@@ -18,6 +18,7 @@
         "views/res_partner_views.xml",
         "views/suplein_sms_menus.xml",
         "data/ir_cron_data.xml",
+        "data/suplein_sms_reventa_data.xml",
     ],
     "installable": True,
     "application": True,

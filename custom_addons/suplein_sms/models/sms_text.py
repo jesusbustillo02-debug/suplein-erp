@@ -4,7 +4,11 @@ import math
 import re
 
 PLACEHOLDERS = ("nombre", "primer_nombre", "puntos", "premium")
-_PLACEHOLDER_RE = re.compile(r"\{(%s)\}" % "|".join(PLACEHOLDERS))
+# Solo las plantillas de reventa (mensajes automáticos de recompra) conocen estas variables.
+PLACEHOLDERS_REVENTA = PLACEHOLDERS + ("producto", "dias", "servicios")
+MUESTRA = {"nombre": "Maria Perez", "primer_nombre": "Maria", "puntos": "1500",
+           "premium": "Suplein Premium"}
+MUESTRA_REVENTA = dict(MUESTRA, producto="Whey Protein 2 lb", dias="7 dias", servicios="30")
 _LLAVES_RE = re.compile(r"\{[^{}]*\}")
 
 # Alfabeto GSM 03.38: los caracteres de la tabla extendida ocupan 2 posiciones.
@@ -14,14 +18,20 @@ _GSM_BASIC = set(
 _GSM_EXT = set("^{}\\[~]|€")
 
 
-def placeholders_desconocidos(body):
+def placeholders_desconocidos(body, permitidos=PLACEHOLDERS):
     """Variables mal escritas ({Nombre}, {apellido}). "${...}" es texto literal."""
     return [m.group(0) for m in _LLAVES_RE.finditer(body or "")
-            if m.group(0)[1:-1] not in PLACEHOLDERS and (body or "")[:m.start()][-1:] != "$"]
+            if m.group(0)[1:-1] not in permitidos and (body or "")[:m.start()][-1:] != "$"]
 
 
-def render(body, partner=None):
-    """Sustituye en una sola pasada: un nombre que contenga "{puntos}" no se vuelve a expandir."""
+def limpiar_puntuacion(text):
+    """Quita el espacio que deja una variable vacía antes de un signo ("Hola !" -> "Hola!")."""
+    return re.sub(r"[ \t]+([!,.;:?])", r"\1", text or "")
+
+
+def render(body, partner=None, extra=None):
+    """Sustituye en una sola pasada: un nombre que contenga "{puntos}" no se vuelve a expandir.
+    `extra` aporta o reemplaza variables; solo se sustituyen las que tienen valor definido."""
     valores = dict.fromkeys(PLACEHOLDERS, "")
     if partner:
         comercial = partner.commercial_partner_id
@@ -32,7 +42,9 @@ def render(body, partner=None):
             "puntos": str(comercial.suplein_puntos_saldo or 0),
             "premium": "Suplein Premium" if comercial.suplein_es_premium else "",
         })
-    return _PLACEHOLDER_RE.sub(lambda m: valores[m.group(1)], body or "")
+    valores.update(extra or {})
+    patron = re.compile(r"\{(%s)\}" % "|".join(valores))
+    return patron.sub(lambda m: str(valores[m.group(1)]), body or "")
 
 
 def segmentos(text):
