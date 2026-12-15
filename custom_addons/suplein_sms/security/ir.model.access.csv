@@ -5,3 +5,4 @@ access_sms_campaign_manager,sms campaign manager,model_suplein_sms_campaign,sale
 access_sms_log_salesman,sms log salesman,model_suplein_sms_log,sales_team.group_sale_salesman,1,0,0,0
 access_sms_wizard_salesman,sms wizard salesman,model_suplein_sms_send_wizard,sales_team.group_sale_salesman,1,1,1,0
 access_sms_dashboard_manager,sms dashboard manager,model_suplein_sms_dashboard,sales_team.group_sale_manager,1,1,1,0
+access_sms_stock_alert_manager,sms stock alert manager,model_suplein_sms_stock_alert_config,sales_team.group_sale_manager,1,1,1,0

@@ -1,3 +1,4 @@
 # -*- coding: utf-8 -*-
 from . import test_suplein_sms
 from . import test_reventa_templates
+from . import test_stock_alert

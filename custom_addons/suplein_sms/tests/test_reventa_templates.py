@@ -4,12 +4,13 @@ import os
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from lxml import etree
 from psycopg2 import IntegrityError
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
-from odoo.tools import mute_logger
+from odoo.tools import file_open, mute_logger
 
 from odoo.addons.suplein_reventa.models.suplein_reventa_seguimiento import SMS_PLANTILLAS
 
@@ -39,6 +40,10 @@ class TestReventaTemplates(TransactionCase):
         cls.vendedor = new_test_user(cls.env, login="tpl_vendedor", groups="sales_team.group_sale_salesman")
         cls.portal = new_test_user(cls.env, login="tpl_portal", groups="base.group_portal")
         cls.tpl = {h: cls.env.ref("suplein_sms.sms_template_reventa_%s" % h) for h in HITOS}
+        # El usuario puede haber editado los textos en esta base: se parte del texto de fábrica
+        # (solo dentro de la transacción del test; se revierte).
+        for hito, plantilla in cls.tpl.items():
+            plantilla.write({"body": REVENTA_DEFAULTS[hito], "active": True})
 
     def _seg(self, dias_restantes, partner=None):
         seg = self.Seg.create({"partner_id": (partner or self.partner).id, "product_id": self.product.id,
@@ -58,14 +63,17 @@ class TestReventaTemplates(TransactionCase):
 
     # -- carga inicial -------------------------------------------------
     def test_plantillas_iniciales(self):
+        with file_open("suplein_sms/data/suplein_sms_reventa_data.xml", "rb") as archivo:
+            semilla = {r.findtext("field[@name='reventa_stage']"): r.findtext("field[@name='body']")
+                       for r in etree.fromstring(archivo.read()).iter("record")}
         self.assertEqual(set(self.tpl), set(HITOS))
         for hito, tpl in self.tpl.items():
             with self.subTest(hito=hito):
                 self.assertTrue(tpl.active)
                 self.assertEqual((tpl.reventa_stage, tpl.code), (hito, "reventa_" + hito))
-                self.assertEqual(tpl.body, REVENTA_DEFAULTS[hito])
+                self.assertEqual(semilla[hito], REVENTA_DEFAULTS[hito])
                 # Son los textos de suplein_reventa, con el nombre sin el espacio inicial.
-                self.assertEqual(tpl.body, SMS_PLANTILLAS[hito].replace("Hola{nombre}!", "Hola {primer_nombre}!"))
+                self.assertEqual(semilla[hito], SMS_PLANTILLAS[hito].replace("Hola{nombre}!", "Hola {primer_nombre}!"))
 
     def test_noupdate(self):
         for hito in HITOS:
