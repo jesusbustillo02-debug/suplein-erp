@@ -10,6 +10,8 @@ from odoo import _, api, models
 from odoo.exceptions import ValidationError
 from odoo.tools.sql import index_exists
 
+from .product_template import CTX_SKIP_OUTBOX
+
 SKU_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,63}$")
 SKU_UNIQUE_INDEX = "suplein_product_product_default_code_uniq"
 
@@ -35,3 +37,12 @@ class ProductProduct(models.Model):
                 raise ValidationError(_(
                     "Referencia interna (SKU) inválida: «%(sku)s». Use solo MAYÚSCULAS, dígitos y guiones, "
                     "sin espacios ni tildes (p. ej. PRO-WHE-5LB).", sku=code))
+
+    def write(self, vals):
+        res = super().write(vals)
+        if "suplein_variant_price" in vals and not self.env.context.get(CTX_SKIP_OUTBOX):
+            # Precio propio de la variante: encola de inmediato `catalog.sku.updated` con su
+            # `price_cop` exacto (el cron de 10 min queda como respaldo). Nunca bloquea la edición.
+            self.env["suplein.medusa.catalog.snapshot"]._sincronizar_desde_inventario(
+                self.with_context(active_test=False).ids)
+        return res

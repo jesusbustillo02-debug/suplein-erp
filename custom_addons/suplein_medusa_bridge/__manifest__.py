@@ -6,12 +6,12 @@
                "incremental de stock (todas las bodegas internas) y precio base, alta de clientes y ciclo de "
                "vida de Suplein Premium, ingesta de pedidos web, seguimiento de despachos y canje "
                "de puntos en el checkout",
-    "version": "18.0.1.9.0",
+    "version": "18.0.1.10.0",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",
     "depends": ["base", "product", "stock", "sale", "sale_stock", "sale_management", "suplein_puntos",
-                "suplein_reventa"],
+                "suplein_reventa", "suplein_variantes"],
     "external_dependencies": {"python": ["requests"]},
     "data": [
         "security/suplein_medusa_bridge_security.xml",
