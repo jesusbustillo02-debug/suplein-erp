@@ -60,3 +60,9 @@ class ProductTemplate(models.Model):
         if TEMPLATE_TRIGGERS & set(vals):
             self._woo_enqueue("cambio de producto")
         return res
+
+    def _woo_linked(self):
+        """True si algo de esta plantilla ya está enlazado en WooCommerce (producto, variación o simple)."""
+        self.ensure_one()
+        variantes = self.with_context(active_test=False).product_variant_ids
+        return bool(self.suplein_woo_product_id or variantes.filtered("suplein_woo_simple_product_id"))

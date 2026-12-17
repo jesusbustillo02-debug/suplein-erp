@@ -48,6 +48,7 @@ class TestWooBotones(WooCommon):
     def test_botones_via_call_kw_como_el_navegador(self):
         """`call_button` envía [ids] (aquí vacío o con registros): ninguno debe lanzar TypeError."""
         from odoo import api
+        self.set_dry_run(True)   # la BD es la real: el catálogo encolado incluye productos ya enlazados
         self.producto("TEST-W-BTN")
         job = self.Outbox.search([], limit=1)
         for metodo in ("action_probar_conexion", "action_encolar_catalogo", "action_procesar_cola"):

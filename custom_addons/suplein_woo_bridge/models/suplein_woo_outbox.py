@@ -70,7 +70,7 @@ class SupleinWooOutbox(models.Model):
             ok, _motivo = tmpl._woo_eligibility()
             if not ok:
                 continue
-            if not tmpl.active and not tmpl.suplein_woo_product_id:
+            if not tmpl.active and not tmpl._woo_linked():
                 continue
             abierto = queue.search([("product_tmpl_id", "=", tmpl.id),
                                     ("state", "in", ("pending", "error"))], limit=1)
@@ -155,7 +155,7 @@ class SupleinWooOutbox(models.Model):
         self.ensure_one()
         tmpl = self.product_tmpl_id.with_context(active_test=False)
         ok, motivo = tmpl._woo_eligibility()
-        if not ok or (not tmpl.active and not tmpl.suplein_woo_product_id):
+        if not ok or (not tmpl.active and not tmpl._woo_linked()):
             self.write({"state": "skipped", "note": motivo or "Archivado y sin enlazar.",
                         "processed_at": fields.Datetime.now(), "last_error": False})
             return "simulados"
@@ -230,9 +230,15 @@ class SupleinWooOutbox(models.Model):
         ctx_skip = tmpl.with_context(**{"suplein_woo_skip": True})
 
         if not tmpl.active:
-            write("PUT", "products/%s" % tmpl.suplein_woo_product_id, {"status": "draft"})
+            if tmpl.suplein_woo_product_id:
+                write("PUT", "products/%s" % tmpl.suplein_woo_product_id, {"status": "draft"})
+            for p in tmpl.product_variant_ids.filtered("suplein_woo_simple_product_id"):
+                write("PUT", "products/%s" % p.suplein_woo_simple_product_id, {"status": "draft"})
             return "archivado -> draft"
 
+        # Variante archivada de una plantilla activa que existe como simple en Woo: a borrador.
+        for p in tmpl.product_variant_ids.filtered(lambda v: not v.active and v.suplein_woo_simple_product_id):
+            write("PUT", "products/%s" % p.suplein_woo_simple_product_id, {"status": "draft"})
         activos = tmpl.product_variant_ids.filtered("active")
         variantes = activos.filtered("default_code")
         accion = self._sync_variable(ctx_skip, variantes, client, dry_run, write, now) \
@@ -267,6 +273,10 @@ class SupleinWooOutbox(models.Model):
     def _sync_variable(self, tmpl, variantes, client, dry_run, write, now):
         pid = tmpl.suplein_woo_product_id
         creado = False
+        if not pid:
+            simples = self._detectar_simples(tmpl, variantes, client)
+            if simples is not None:
+                return self._sync_simples(tmpl, variantes, simples, dry_run, write, now)
         if not pid:
             for p in variantes:
                 found = client.find_by_sku(p.default_code)
@@ -352,3 +362,45 @@ class SupleinWooOutbox(models.Model):
         for job in self.filtered(lambda j: j.state in ("error", "pending")):
             job.write({"state": "pending", "attempts": 0, "next_retry_at": fields.Datetime.now()})
         return True
+
+    # ------------------------------------------------------------------
+    # Variantes de Odoo que en Woo son productos SIMPLES independientes
+    # ------------------------------------------------------------------
+    def _detectar_simples(self, tmpl, variantes, client):
+        """{variante: id_simple_o_0} si alguna variante ya es un producto simple en Woo; si no, None.
+        Mezclar simples con variaciones del mismo producto se rechaza (no se puede enlazar con seguridad)."""
+        mapa, hay_simple = {}, False
+        for p in variantes:
+            sid = p.suplein_woo_simple_product_id
+            if sid:
+                mapa[p], hay_simple = sid, True
+                continue
+            found = client.find_by_sku(p.default_code)
+            if not found:
+                mapa[p] = 0
+            elif found.get("type") == "variation" or found.get("parent_id"):
+                if hay_simple or any(mapa.values()):
+                    raise SyncConflict(_("El SKU %s es una variación en WooCommerce y otras variantes son productos simples.", p.default_code))
+                mapa[p] = None   # marca de variación
+            else:
+                mapa[p], hay_simple = int(found["id"]), True
+        if not hay_simple:
+            return None
+        if any(v is None for v in mapa.values()):
+            raise SyncConflict(_("Variantes mezcladas entre productos simples y variaciones en WooCommerce; no se duplica."))
+        return mapa
+
+    def _sync_simples(self, tmpl, variantes, mapa, dry_run, write, now):
+        creadas = 0
+        for p, sid in mapa.items():
+            campos = self._woo_fields(tmpl, p, now)
+            if sid:
+                if not p.suplein_woo_simple_product_id:
+                    p.suplein_woo_simple_product_id = sid
+                write("PUT", "products/%s" % sid, campos)
+            else:
+                resp = write("POST", "products", dict(campos, name=p.display_name, type="simple", status="draft"))
+                creadas += 1
+                if not dry_run:
+                    p.suplein_woo_simple_product_id = int(resp["id"])
+        return "actualizado como productos simples" + (" (%s creados en draft)" % creadas if creadas else "")

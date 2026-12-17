@@ -10,6 +10,9 @@ class ProductProduct(models.Model):
     suplein_woo_variation_id = fields.Integer(
         string="ID de variación en WooCommerce", readonly=True, copy=False,
         help="ID de la variación en suplein.com (solo productos con variantes).")
+    suplein_woo_simple_product_id = fields.Integer(
+        string="ID de producto simple en WooCommerce", readonly=True, copy=False,
+        help="Variante que en suplein.com existe como producto SIMPLE independiente (no variación).")
     suplein_woo_last_qty = fields.Integer(
         string="Stock enviado a WooCommerce", readonly=True, copy=False, default=-1,
         help="Última cantidad sincronizada; -1 = aún sin línea base.")

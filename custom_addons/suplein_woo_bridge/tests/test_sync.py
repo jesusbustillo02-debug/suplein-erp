@@ -242,3 +242,56 @@ class TestWooCabeceras(WooCommon):
         self.assertIn("HTTP 406", res["params"]["message"])
         self.assertTrue(any("respuesta de prueba" in m for m in cm.output))
         self.assertFalse(any("ck_test_key" in m or "cs_test_secret" in m or "https://" in m for m in cm.output))
+
+
+@tagged("post_install", "-at_install")
+class TestWooSimplesPorVariante(WooCommon):
+
+    def test_variantes_existentes_como_simples_se_enlazan_y_actualizan(self):
+        tmpl, va, vb = self.variable("TEST-W-SA", "TEST-W-SB", price=100000)
+        vb.suplein_variant_price = 90000
+        tmpl.suplein_promo_price = 70000
+        self.stock(va, 6)
+        self.woo.products[11] = {"id": 11, "sku": "TEST-W-SA", "type": "simple", "status": "publish"}
+        self.woo.products[12] = {"id": 12, "sku": "TEST-W-SB", "type": "simple", "status": "publish"}
+        job = self.sync(tmpl)
+        self.assertEqual(job.state, "sent", job.last_error)
+        self.assertEqual((va.suplein_woo_simple_product_id, vb.suplein_woo_simple_product_id), (11, 12))
+        self.assertFalse(tmpl.suplein_woo_product_id)
+        self.assertEqual(len(self.woo.products), 2)           # sin duplicar
+        self.assertFalse(self.woo.variations)
+        self.assertFalse([c for c in self.woo.writes() if c[0] == "POST"])
+        a, b = self.woo.products[11], self.woo.products[12]
+        self.assertEqual((a["regular_price"], a["sale_price"], a["stock_quantity"], a["stock_status"]),
+                         ("100000", "70000", 6, "instock"))
+        self.assertEqual((b["regular_price"], b["sale_price"], b["stock_status"]), ("90000", "60000", "outofstock"))
+        self.assertEqual(a["status"], "publish")              # no se despublica al actualizar
+        # Cambio posterior: sigue actualizando por el ID guardado, sin nuevas búsquedas.
+        self.woo.calls.clear()
+        va.suplein_variant_price = 105000
+        self.Outbox._procesar_pendientes()
+        self.assertEqual(self.woo.products[11]["regular_price"], "105000")
+        self.assertFalse([c for c in self.woo.calls if c[0] == "GET"])
+
+    def test_hermana_inexistente_se_crea_como_simple_draft(self):
+        tmpl, va, vb = self.variable("TEST-W-SC", "TEST-W-SD")
+        self.woo.products[21] = {"id": 21, "sku": "TEST-W-SC", "type": "simple"}
+        self.sync(tmpl)
+        nuevo = self.woo.products[vb.suplein_woo_simple_product_id]
+        self.assertEqual((nuevo["sku"], nuevo["type"], nuevo["status"]), ("TEST-W-SD", "simple", "draft"))
+        self.assertEqual(len([p for p in self.woo.products.values() if p["sku"] == "TEST-W-SD"]), 1)
+        self.sync(tmpl)                                        # reproceso: no duplica
+        self.assertEqual(len(self.woo.products), 2)
+
+    def test_archivado_de_plantilla_y_de_variante_pasa_a_draft(self):
+        tmpl, va, vb = self.variable("TEST-W-SE", "TEST-W-SF")
+        self.woo.products[31] = {"id": 31, "sku": "TEST-W-SE", "type": "simple", "status": "publish"}
+        self.woo.products[32] = {"id": 32, "sku": "TEST-W-SF", "type": "simple", "status": "publish"}
+        self.sync(tmpl)
+        vb.active = False
+        self.Outbox._procesar_pendientes()
+        self.assertEqual((self.woo.products[32]["status"], self.woo.products[31]["status"]), ("draft", "publish"))
+        tmpl.active = False
+        self.Outbox._procesar_pendientes()
+        self.assertEqual(self.woo.products[31]["status"], "draft")
+        self.assertFalse([c for c in self.woo.calls if c[0] == "DELETE"])
