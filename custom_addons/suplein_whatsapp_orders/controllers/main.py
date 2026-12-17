@@ -25,6 +25,7 @@ HEADER_TOKEN = "X-Suplein-Token"
 USER_XMLID = "suplein_whatsapp_orders.user_whatsapp_orders"
 MAX_BODY_BYTES = 64 * 1024
 DEFAULT_SOURCE = "WhatsApp - BuilderBot"
+EXTERNAL_ID_GENERICO = "WPP"
 MAX_ITEMS = 100
 MAX_QTY = 100000
 
@@ -78,23 +79,7 @@ def _parse_qty(qty):
     return int(qty) if float(qty).is_integer() else qty
 
 
-def _validar(data):
-    if not isinstance(data, dict):
-        raise PayloadError("body_not_object")
-    if data.get("phone") in (None, ""):
-        raise PayloadError("missing_field:phone")
-    phone = normalizar_telefono(_text(data, "phone", 40))
-    if not 7 <= len(phone) <= 15:
-        raise PayloadError("phone_invalid_length")
-    if "items" not in data:
-        raise PayloadError("missing_field:items")
-    items = data["items"]
-    if isinstance(items, str):
-        # Algunos bots serializan la lista como string JSON.
-        try:
-            items = json.loads(items)
-        except ValueError:
-            raise PayloadError("items_invalid_type") from None
+def _items_lista(items):
     if not isinstance(items, list):
         raise PayloadError("items_invalid_type")
     if not 1 <= len(items) <= MAX_ITEMS:
@@ -110,8 +95,62 @@ def _validar(data):
         if qty is None:
             raise PayloadError("item_invalid_qty", qty_type=type(item.get("qty")).__name__)
         lineas.append((sku.strip(), qty))
+    return lineas
+
+
+def _items_planos(items, qty_raw):
+    """Formato plano de BuilderBot: items="SKU1, SKU2" y qty="1, 2" (o un solo número)."""
+    skus = [s.strip() for s in items.split(",") if s.strip()]
+    if not skus:
+        raise PayloadError("items_empty")
+    if len(skus) > MAX_ITEMS:
+        raise PayloadError("items_empty_or_too_many")
+    if any(len(s) > 64 for s in skus):
+        raise PayloadError("item_missing_sku")
+    qty_type = type(qty_raw).__name__
+    if isinstance(qty_raw, str):
+        partes = [p.strip() for p in qty_raw.split(",") if p.strip()]
+    elif qty_raw is None:
+        partes = []
+    else:
+        partes = [qty_raw]
+    cantidades = [_parse_qty(p) for p in partes]
+    if not cantidades or any(q is None for q in cantidades):
+        raise PayloadError("item_invalid_qty", qty_type=qty_type)
+    if len(cantidades) == 1:
+        cantidades = cantidades * len(skus)
+    elif len(cantidades) != len(skus):
+        raise PayloadError("items_qty_mismatch", qty_type=qty_type)
+    return list(zip(skus, cantidades))
+
+
+def _validar(data):
+    if not isinstance(data, dict):
+        raise PayloadError("body_not_object")
+    if data.get("phone") in (None, ""):
+        raise PayloadError("missing_field:phone")
+    phone = normalizar_telefono(_text(data, "phone", 40))
+    if not 7 <= len(phone) <= 15:
+        raise PayloadError("phone_invalid_length")
+    if "items" not in data:
+        raise PayloadError("missing_field:items")
+    items = data["items"]
+    if isinstance(items, str) and not items.strip().startswith("["):
+        lineas = _items_planos(items, data.get("qty"))
+    else:
+        if isinstance(items, str):
+            # Algunos bots serializan la lista de objetos como string JSON.
+            try:
+                items = json.loads(items)
+            except ValueError:
+                raise PayloadError("items_invalid_type") from None
+        lineas = _items_lista(items)
+    external_id = _text(data, "external_id", 120)
+    if external_id.upper() == EXTERNAL_ID_GENERICO:
+        # Valor fijo del bot: no identifica un pedido; cada chat crea su propia cotización.
+        external_id = ""
     return {
-        "external_id": _text(data, "external_id", 120),
+        "external_id": external_id,
         "source": _text(data, "source", 120) or DEFAULT_SOURCE,
         "customer_name": _text(data, "customer_name", 120),
         "phone": phone,

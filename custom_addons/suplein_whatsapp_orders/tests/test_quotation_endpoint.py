@@ -112,7 +112,7 @@ class TestWhatsappQuotation(HttpCase):
             (self._payload(items=[{"sku": "X", "qty": "abc"}]), "item_invalid_qty"),
             (self._payload(items=[{"sku": "X", "qty": "-1"}]), "item_invalid_qty"),
             (self._payload(items=[{"qty": 1}]), "item_missing_sku"),
-            (self._payload(items="no es json"), "items_invalid_type"),
+            (self._payload(items="[no es json"), "items_invalid_type"),
             (self._payload(items={"sku": "X"}), "items_invalid_type"),
             (self._payload(items=[]), "items_empty_or_too_many"),
             (self._payload(items=["X"]), "item_not_object"),
@@ -137,3 +137,56 @@ class TestWhatsappQuotation(HttpCase):
         self.assertIn("qty_type=str", logs)
         for privado in ("Carlos", "3990000111", "Calle 84", TOKEN):
             self.assertNotIn(privado, logs)
+
+    # --- Formato plano de BuilderBot: items="SKU1, SKU2", qty="1, 2" en la raíz ---
+
+    def test_plano_un_sku(self):
+        res = self._post(self._payload(items="wa-test-cre-1", qty="1"))
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self.env["sale.order"].browse(res.json()["quotation_id"])
+        self.assertEqual(order.order_line.product_id, self.producto)
+        self.assertEqual(order.order_line.product_uom_qty, 1)
+
+    def test_plano_varios_skus_y_cantidades(self):
+        otro = self.env["product.product"].create({
+            "name": "Otro WA", "default_code": "WA-TEST-OTRO", "type": "consu",
+            "is_storable": True, "list_price": 10000})
+        res = self._post(self._payload(items="WA-TEST-CRE-1, WA-TEST-OTRO, NO-EXISTE", qty="1, 2, 3"))
+        self.assertEqual(res.status_code, 200, res.text)
+        body = res.json()
+        self.assertEqual(body["missing_skus"], ["NO-EXISTE"])
+        order = self.env["sale.order"].browse(body["quotation_id"])
+        reales = order.order_line.filtered(lambda l: not l.display_type)
+        self.assertEqual({l.product_id: l.product_uom_qty for l in reales},
+                         {self.producto: 1, otro: 2})
+        self.assertEqual(order.order_line.filtered(lambda l: l.display_type).name,
+                         "[SKU no encontrado en Odoo: NO-EXISTE x 3]")
+
+    def test_plano_una_cantidad_para_varios_skus_y_numerica(self):
+        res = self._post(self._payload(items="WA-TEST-CRE-1, NO-EXISTE", qty=2))
+        self.assertEqual(res.status_code, 200, res.text)
+        order = self.env["sale.order"].browse(res.json()["quotation_id"])
+        self.assertEqual(order.order_line.filtered(lambda l: not l.display_type).product_uom_qty, 2)
+
+    def test_external_id_wpp_no_bloquea_pedidos(self):
+        p = self._payload(external_id="wpp ", items="WA-TEST-CRE-1", qty="1")
+        a = self._post(p).json()
+        b = self._post(p).json()
+        self.assertNotEqual(a["quotation_id"], b["quotation_id"])
+        orden = self.env["sale.order"].browse(a["quotation_id"])
+        self.assertFalse(orden.client_order_ref)
+
+    def test_plano_rechazos_con_reason(self):
+        casos = [
+            (self._payload(items="WA-TEST-CRE-1", qty="abc"), "item_invalid_qty"),
+            (self._payload(items="WA-TEST-CRE-1", qty="0"), "item_invalid_qty"),
+            (self._payload(items="WA-TEST-CRE-1"), "item_invalid_qty"),
+            (self._payload(items="A, B", qty="1, x"), "item_invalid_qty"),
+            (self._payload(items="A, B", qty="1, 2, 3"), "items_qty_mismatch"),
+            (self._payload(items=" , ,", qty="1"), "items_empty"),
+            (self._payload(items="", qty="1"), "items_empty"),
+        ]
+        for payload, reason in casos:
+            res = self._post(payload)
+            self.assertEqual(res.status_code, 400, (reason, res.text))
+            self.assertEqual(res.json()["reason"], reason)
