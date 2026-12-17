@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="product_template_form_view_suplein_woo" model="ir.ui.view">
+        <field name="name">product.template.form.suplein.woo</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='options']" position="inside">
+                <span class="d-inline-flex" invisible="type == 'service'"
+                      groups="sales_team.group_sale_manager">
+                    <field name="suplein_woo_sync_exclude"/>
+                    <label for="suplein_woo_sync_exclude"/>
+                </span>
+            </xpath>
+            <xpath expr="//field[@name='suplein_promo_activa']" position="after">
+                <field name="suplein_woo_product_id" readonly="1" invisible="type == 'service'"
+                       groups="sales_team.group_sale_manager"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="product_template_form_view_suplein_woo_variantes" model="ir.ui.view">
+        <field name="name">product.template.form.suplein.woo.variantes</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="suplein_variantes.product_template_form_view_suplein_variantes"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='suplein_precios_variantes']//field[@name='qty_available']" position="after">
+                <field name="suplein_woo_variation_id" string="ID Woo" readonly="1" optional="hide"
+                       groups="sales_team.group_sale_manager"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

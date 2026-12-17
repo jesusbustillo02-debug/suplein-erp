@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_woo_outbox_view_list" model="ir.ui.view">
+        <field name="name">suplein.woo.outbox.list</field>
+        <field name="model">suplein.woo.outbox</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0"
+                  decoration-danger="state == 'error'" decoration-muted="state == 'skipped'"
+                  decoration-success="state == 'sent'">
+                <header>
+                    <button name="action_probar_conexion" type="object" string="Probar conexión"
+                            display="always" class="btn-secondary"/>
+                    <button name="action_encolar_catalogo" type="object"
+                            string="Encolar sincronización completa del catálogo"
+                            display="always" class="btn-secondary"
+                            confirm="¿Encolar todo el catálogo elegible para sincronizar con WooCommerce?"/>
+                    <button name="action_procesar_cola" type="object" string="Procesar cola ahora"
+                            display="always" class="btn-primary"/>
+                    <button name="action_reintentar" type="object" string="Reintentar"/>
+                </header>
+                <field name="create_date" string="Encolado"/>
+                <field name="product_tmpl_id"/>
+                <field name="motivo"/>
+                <field name="state" widget="badge" decoration-danger="state == 'error'"
+                       decoration-success="state == 'sent'" decoration-warning="state == 'pending'"
+                       decoration-info="state == 'skipped'"/>
+                <field name="dry_run" optional="show"/>
+                <field name="attempts"/>
+                <field name="next_retry_at" optional="show"/>
+                <field name="note" optional="show"/>
+                <field name="last_error" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_woo_outbox_view_form" model="ir.ui.view">
+        <field name="name">suplein.woo.outbox.form</field>
+        <field name="model">suplein.woo.outbox</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0">
+                <header>
+                    <button name="action_reintentar" type="object" string="Reintentar"
+                            invisible="state not in ('error', 'pending')"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="product_tmpl_id"/>
+                            <field name="motivo"/>
+                            <field name="dry_run"/>
+                            <field name="attempts"/>
+                        </group>
+                        <group>
+                            <field name="next_retry_at"/>
+                            <field name="processed_at"/>
+                            <field name="note"/>
+                        </group>
+                    </group>
+                    <group invisible="not last_error">
+                        <field name="last_error"/>
+                    </group>
+                    <group string="Payload enviado o simulado (JSON)">
+                        <field name="payload_json" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_woo_outbox_view_search" model="ir.ui.view">
+        <field name="name">suplein.woo.outbox.search</field>
+        <field name="model">suplein.woo.outbox</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_tmpl_id"/>
+                <filter name="f_pending" string="Pendientes" domain="[('state', '=', 'pending')]"/>
+                <filter name="f_error" string="Con error" domain="[('state', '=', 'error')]"/>
+                <filter name="f_sent" string="Enviados" domain="[('state', '=', 'sent')]"/>
+                <filter name="f_skipped" string="Omitidos / simulados" domain="[('state', '=', 'skipped')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="g_state" string="Estado" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_woo_outbox_action" model="ir.actions.act_window">
+        <field name="name">Cola WooCommerce</field>
+        <field name="res_model">suplein.woo.outbox</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="suplein_woo_outbox_view_search"/>
+    </record>
+
+    <menuitem id="menu_suplein_woo_outbox" name="Cola WooCommerce" parent="sale.sale_menu_root"
+              action="suplein_woo_outbox_action" sequence="95"
+              groups="sales_team.group_sale_manager"/>
+</odoo>

@@ -41,6 +41,10 @@ services:
       SUPLEIN_MEDUSA_WEBHOOK_SECRET: ${SUPLEIN_MEDUSA_WEBHOOK_SECRET:-}
       SUPLEIN_MEDUSA_OUTBOX_URL: ${SUPLEIN_MEDUSA_OUTBOX_URL:-}
       SUPLEIN_MEDUSA_OUTBOX_SECRET: ${SUPLEIN_MEDUSA_OUTBOX_SECRET:-}
+      # Puente WooCommerce temporal (suplein_woo_bridge): vacíos = la cola avisa y reintenta.
+      SUPLEIN_WOO_URL: ${SUPLEIN_WOO_URL:-}
+      SUPLEIN_WOO_CONSUMER_KEY: ${SUPLEIN_WOO_CONSUMER_KEY:-}
+      SUPLEIN_WOO_CONSUMER_SECRET: ${SUPLEIN_WOO_CONSUMER_SECRET:-}
     volumes:
       - suplein_erp_web_data:/var/lib/odoo
       - ./config:/etc/odoo

@@ -65,6 +65,10 @@ services:
       SUPLEIN_MEDUSA_WEBHOOK_SECRET: ${SUPLEIN_MEDUSA_WEBHOOK_SECRET:-}
       SUPLEIN_MEDUSA_OUTBOX_URL: ${SUPLEIN_MEDUSA_OUTBOX_URL:-}
       SUPLEIN_MEDUSA_OUTBOX_SECRET: ${SUPLEIN_MEDUSA_OUTBOX_SECRET:-}
+      # Puente WooCommerce temporal (suplein_woo_bridge): vacíos = la cola avisa y reintenta.
+      SUPLEIN_WOO_URL: ${SUPLEIN_WOO_URL:-}
+      SUPLEIN_WOO_CONSUMER_KEY: ${SUPLEIN_WOO_CONSUMER_KEY:-}
+      SUPLEIN_WOO_CONSUMER_SECRET: ${SUPLEIN_WOO_CONSUMER_SECRET:-}
       # SMS de reventa: simulación salvo que se ponga 0; tope diario de envíos reales (SEC-01).
       LABSMOBILE_DRY_RUN: ${LABSMOBILE_DRY_RUN:-1}
       LABSMOBILE_DAILY_LIMIT: ${LABSMOBILE_DAILY_LIMIT:-300}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- '1' = simulación (dry_run): la cola registra el payload sin escribir en suplein.com.
+         Cualquier valor distinto de '0' se trata como simulación (falla seguro). -->
+    <record id="param_suplein_woo_dry_run" model="ir.config_parameter">
+        <field name="key">suplein_woo.dry_run</field>
+        <field name="value">1</field>
+    </record>
+</odoo>
