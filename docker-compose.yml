@@ -45,6 +45,8 @@ services:
       SUPLEIN_WOO_URL: ${SUPLEIN_WOO_URL:-}
       SUPLEIN_WOO_CONSUMER_KEY: ${SUPLEIN_WOO_CONSUMER_KEY:-}
       SUPLEIN_WOO_CONSUMER_SECRET: ${SUPLEIN_WOO_CONSUMER_SECRET:-}
+      # Webhook de pedidos de WhatsApp (suplein_whatsapp_orders): vacío = todo se rechaza con 401.
+      SUPLEIN_WHATSAPP_WEBHOOK_TOKEN: ${SUPLEIN_WHATSAPP_WEBHOOK_TOKEN:-}
     volumes:
       - suplein_erp_web_data:/var/lib/odoo
       - ./config:/etc/odoo

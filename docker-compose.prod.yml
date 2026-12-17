@@ -69,6 +69,8 @@ services:
       SUPLEIN_WOO_URL: ${SUPLEIN_WOO_URL:-}
       SUPLEIN_WOO_CONSUMER_KEY: ${SUPLEIN_WOO_CONSUMER_KEY:-}
       SUPLEIN_WOO_CONSUMER_SECRET: ${SUPLEIN_WOO_CONSUMER_SECRET:-}
+      # Webhook de pedidos de WhatsApp (suplein_whatsapp_orders): vacío = todo se rechaza con 401.
+      SUPLEIN_WHATSAPP_WEBHOOK_TOKEN: ${SUPLEIN_WHATSAPP_WEBHOOK_TOKEN:-}
       # SMS de reventa: simulación salvo que se ponga 0; tope diario de envíos reales (SEC-01).
       LABSMOBILE_DRY_RUN: ${LABSMOBILE_DRY_RUN:-1}
       LABSMOBILE_DAILY_LIMIT: ${LABSMOBILE_DAILY_LIMIT:-300}
