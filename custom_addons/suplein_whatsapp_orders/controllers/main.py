@@ -33,12 +33,26 @@ def _json(status, payload):
     return request.make_json_response(payload, status=status, headers=[("Cache-Control", "no-store")])
 
 
+class PayloadError(ValueError):
+    """Payload rechazado (400). `reason` es un código técnico corto, sin datos personales."""
+
+    def __init__(self, reason, qty_type=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.qty_type = qty_type
+
+
 def _text(data, key, limit):
     value = data.get(key)
     if value is None:
         return ""
+    if isinstance(value, bool):
+        raise PayloadError("invalid_field_type:%s" % key)
+    if isinstance(value, (int, float)):
+        # Algunos bots mandan el teléfono o el id como número.
+        value = str(int(value)) if float(value).is_integer() else str(value)
     if not isinstance(value, str):
-        raise ValueError(key)
+        raise PayloadError("invalid_field_type:%s" % key)
     return value.strip()[:limit]
 
 
@@ -50,25 +64,51 @@ def normalizar_telefono(phone):
     return digits
 
 
+def _parse_qty(qty):
+    """Número > 0 y <= MAX_QTY; acepta strings numéricos ("1", "2.0"). Si no, None."""
+    if isinstance(qty, bool):
+        return None
+    if isinstance(qty, str):
+        try:
+            qty = float(qty.strip().replace(",", "."))
+        except ValueError:
+            return None
+    if not isinstance(qty, (int, float)) or not 0 < qty <= MAX_QTY:
+        return None
+    return int(qty) if float(qty).is_integer() else qty
+
+
 def _validar(data):
     if not isinstance(data, dict):
-        raise ValueError("payload")
+        raise PayloadError("body_not_object")
+    if data.get("phone") in (None, ""):
+        raise PayloadError("missing_field:phone")
     phone = normalizar_telefono(_text(data, "phone", 40))
     if not 7 <= len(phone) <= 15:
-        raise ValueError("phone")
-    items = data.get("items")
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
-        raise ValueError("items")
+        raise PayloadError("phone_invalid_length")
+    if "items" not in data:
+        raise PayloadError("missing_field:items")
+    items = data["items"]
+    if isinstance(items, str):
+        # Algunos bots serializan la lista como string JSON.
+        try:
+            items = json.loads(items)
+        except ValueError:
+            raise PayloadError("items_invalid_type") from None
+    if not isinstance(items, list):
+        raise PayloadError("items_invalid_type")
+    if not 1 <= len(items) <= MAX_ITEMS:
+        raise PayloadError("items_empty_or_too_many")
     lineas = []
     for item in items:
         if not isinstance(item, dict):
-            raise ValueError("items")
+            raise PayloadError("item_not_object")
         sku = item.get("sku")
-        qty = item.get("qty")
         if not isinstance(sku, str) or not sku.strip() or len(sku) > 64:
-            raise ValueError("sku")
-        if isinstance(qty, bool) or not isinstance(qty, (int, float)) or not 0 < qty <= MAX_QTY:
-            raise ValueError("qty")
+            raise PayloadError("item_missing_sku")
+        qty = _parse_qty(item.get("qty"))
+        if qty is None:
+            raise PayloadError("item_invalid_qty", qty_type=type(item.get("qty")).__name__)
         lineas.append((sku.strip(), qty))
     return {
         "external_id": _text(data, "external_id", 120),
@@ -81,6 +121,15 @@ def _validar(data):
         "notes": _text(data, "notes", 1000),
         "items": lineas,
     }
+
+
+def _rechazar(reason, data=None, qty_type=None):
+    """Registra el motivo técnico del 400 (sin token ni datos personales) y arma la respuesta."""
+    keys = sorted(str(k)[:40] for k in data)[:40] if isinstance(data, dict) else None
+    items_type = type(data.get("items")).__name__ if isinstance(data, dict) else None
+    _logger.warning("Pedidos WhatsApp: 400 invalid_payload reason=%s keys=%s items_type=%s qty_type=%s",
+                    reason, keys, items_type, qty_type)
+    return _json(400, {"ok": False, "error": "invalid_payload", "reason": reason})
 
 
 def _buscar_partner(env, phone):
@@ -200,9 +249,13 @@ class SupleinWhatsappOrdersController(http.Controller):
             return _json(413, {"ok": False, "error": "payload_too_large"})
 
         try:
-            datos = _validar(json.loads(raw.decode("utf-8")))
+            body = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            return _json(400, {"ok": False, "error": "invalid_payload"})
+            return _rechazar("json_decode_error")
+        try:
+            datos = _validar(body)
+        except PayloadError as exc:
+            return _rechazar(exc.reason, body, exc.qty_type)
 
         db = request.db
         if not db:
