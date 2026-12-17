@@ -19,6 +19,8 @@ ENV_KEY = "SUPLEIN_WOO_CONSUMER_KEY"
 ENV_SECRET = "SUPLEIN_WOO_CONSUMER_SECRET"
 API_PREFIX = "/wp-json/wc/v3/"
 HTTP_TIMEOUT = 20
+USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 _URL_RE = re.compile(r"https?://\S+")
 
@@ -65,11 +67,18 @@ class WooClient:
     def __init__(self, config):
         self.config = config
 
+    @staticmethod
+    def _headers(with_body):
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        if with_body:
+            headers["Content-Type"] = "application/json"
+        return headers
+
     def request(self, method, path, params=None, payload=None):
         url = self.config["url"] + API_PREFIX + path.lstrip("/")
         try:
             response = requests.request(
-                method, url, params=params, json=payload,
+                method, url, params=params, json=payload, headers=self._headers(payload is not None),
                 auth=(self.config["key"], self.config["secret"]),
                 timeout=HTTP_TIMEOUT, allow_redirects=False)
         except requests.RequestException as exc:
@@ -81,6 +90,9 @@ class WooClient:
             data = None
         if 200 <= status < 300:
             return data
+        # Diagnóstico interno: primeros 200 caracteres de la respuesta, sin URLs ni credenciales.
+        _logger.warning("WooCommerce %s %s -> HTTP %s: %s", method, path.split("?")[0], status,
+                        sanitize(getattr(response, "text", ""), self.config, limit=200))
         detalle = ""
         if isinstance(data, dict):
             detalle = " %s %s" % (data.get("code") or "", data.get("message") or "")

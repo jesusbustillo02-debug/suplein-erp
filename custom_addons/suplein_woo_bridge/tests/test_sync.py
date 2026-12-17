@@ -214,3 +214,31 @@ class TestWooSync(WooCommon):
         self.producto("TEST-W-CAT")
         res = self.Outbox.action_encolar_catalogo()
         self.assertEqual(res["params"]["type"], "success")
+
+
+@tagged("post_install", "-at_install")
+class TestWooCabeceras(WooCommon):
+
+    def test_cabeceras_en_get_post_y_put(self):
+        from odoo.addons.suplein_woo_bridge.woo_client import USER_AGENT, WooClient, get_config
+        client = WooClient(get_config())
+        client.request("GET", "products", params={"per_page": 1})
+        client.request("POST", "products", payload={"name": "x"})
+        pid = list(self.woo.products)[-1]
+        client.request("PUT", "products/%s" % pid, payload={"name": "y"})
+        self.assertEqual(len(self.woo.headers_seen), 3)
+        for h in self.woo.headers_seen:
+            self.assertEqual(h["Accept"], "application/json")
+            self.assertEqual(h["User-Agent"], USER_AGENT)
+        self.assertNotIn("Content-Type", self.woo.headers_seen[0])
+        self.assertEqual(self.woo.headers_seen[1]["Content-Type"], "application/json")
+        self.assertEqual(self.woo.headers_seen[2]["Content-Type"], "application/json")
+
+    def test_error_registra_respuesta_sin_credenciales(self):
+        self.woo.fail_with = 406
+        with self.assertLogs("odoo.addons.suplein_woo_bridge.woo_client", "WARNING") as cm:
+            res = self.Outbox.action_probar_conexion()
+        self.assertEqual(res["params"]["type"], "danger")
+        self.assertIn("HTTP 406", res["params"]["message"])
+        self.assertTrue(any("respuesta de prueba" in m for m in cm.output))
+        self.assertFalse(any("ck_test_key" in m or "cs_test_secret" in m or "https://" in m for m in cm.output))

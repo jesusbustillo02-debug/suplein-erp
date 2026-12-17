@@ -16,7 +16,8 @@ ENV = {
 
 
 class FakeResponse:
-    def __init__(self, status, data):
+    def __init__(self, status, data, text="respuesta de prueba"):
+        self.text = text
         self.status_code = status
         self._data = data
 
@@ -31,14 +32,18 @@ class FakeWoo:
         self.products, self.variations, self.calls = {}, {}, []
         self.next_id = 1000
         self.fail_with = None
+        self.headers_seen = []
 
     def _id(self):
         self.next_id += 1
         return self.next_id
 
-    def __call__(self, method, url, params=None, json=None, auth=None, timeout=None, allow_redirects=None):
+    def __call__(self, method, url, params=None, json=None, headers=None, auth=None, timeout=None, allow_redirects=None):
         assert url.startswith("https://woo.invalid/wp-json/wc/v3/"), url
         assert auth == ("ck_test_key", "cs_test_secret")
+        assert headers["Accept"] == "application/json" and headers["User-Agent"].startswith("Mozilla/5.0")
+        assert (json is None) or headers["Content-Type"] == "application/json"
+        self.headers_seen.append(headers)
         path = url.split("/wp-json/wc/v3/")[1].strip("/")
         self.calls.append((method, path, params, json))
         if self.fail_with:
