@@ -317,7 +317,6 @@ class SupleinWooOutbox(models.Model):
         return {"type": "ir.actions.client", "tag": "display_notification",
                 "params": {"title": titulo, "message": mensaje, "type": tipo, "sticky": False}}
 
-    @api.model
     def action_probar_conexion(self):
         self.check_access("write")
         config = woo_client.get_config()
@@ -330,7 +329,6 @@ class SupleinWooOutbox(models.Model):
             return self._notificacion(_("WooCommerce: conexión fallida"), exc.summary, "danger")
         return self._notificacion(_("WooCommerce: conexión correcta"), _("Modo de escritura: %s.", modo), "success")
 
-    @api.model
     def action_encolar_catalogo(self):
         self.check_access("write")
         templates = self.env["product.template"].with_context(active_test=False).search([
@@ -340,7 +338,6 @@ class SupleinWooOutbox(models.Model):
         return self._notificacion(_("Cola WooCommerce"),
                                   _("%s productos encolados para sincronizar.", len(jobs)), "success")
 
-    @api.model
     def action_procesar_cola(self):
         self.check_access("write")
         res = self._procesar_pendientes()

@@ -85,6 +85,8 @@ class WooCommon(TransactionCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.Outbox = self.env["suplein.woo.outbox"]
+        # La BD de pruebas es la real: aislar de trabajos reales de la cola (se revierte al terminar).
+        self.Outbox.search([]).unlink()
         self.set_dry_run(False)
         self.wh = self.env["stock.warehouse"].search([], limit=1)
 
