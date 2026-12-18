@@ -7,3 +7,6 @@ from . import suplein_sms_campaign
 from . import suplein_sms_dashboard
 from . import suplein_reventa_seguimiento
 from . import suplein_sms_stock_alert
+from . import suplein_sms_auto_rule
+from . import stock_picking
+from . import sale_order

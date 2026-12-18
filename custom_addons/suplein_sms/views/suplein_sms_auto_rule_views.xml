@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sms_auto_rule_view_list" model="ir.ui.view">
+        <field name="name">suplein.sms.auto.rule.list</field>
+        <field name="model">suplein.sms.auto.rule</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" default_order="sequence, id">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code" optional="hide"/>
+                <field name="body"/>
+                <field name="channel_scope" optional="show"/>
+                <field name="char_count"/>
+                <field name="active_sending" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+    <record id="sms_auto_rule_view_form" model="ir.ui.view">
+        <field name="name">suplein.sms.auto.rule.form</field>
+        <field name="model">suplein.sms.auto.rule</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="code" readonly="id"/>
+                            <field name="active_sending" widget="boolean_toggle"/>
+                        </group>
+                        <group>
+                            <field name="channel_scope"/>
+                            <field name="respect_opt_out"/>
+                            <field name="char_count"/>
+                        </group>
+                    </group>
+                    <field name="body" placeholder="SUPLEIN: Tu pedido se encuentra en camino."/>
+                    <div class="text-muted">
+                        Variables permitidas: <field name="available_variables" class="oe_inline"/>.
+                        Al enviar se quitan tildes y emojis y el texto se limita a 155 caracteres.
+                    </div>
+                    <div class="alert alert-warning mt-3" role="status" invisible="not gsm_warning">
+                        <field name="gsm_warning" readonly="1"/>
+                    </div>
+                    <group string="Vista previa con datos de ejemplo">
+                        <field name="preview_text" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="sms_auto_rule_action" model="ir.actions.act_window">
+        <field name="name">Mensajes automáticos</field>
+        <field name="res_model">suplein.sms.auto.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

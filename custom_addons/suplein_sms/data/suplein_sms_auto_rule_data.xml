@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- noupdate: actualizar el módulo no pisa lo que el usuario edite (texto, interruptor, canal). -->
+<odoo noupdate="1">
+    <record id="auto_rule_delivery_shipped" model="suplein.sms.auto.rule">
+        <field name="sequence">10</field>
+        <field name="code">delivery_shipped</field>
+        <field name="name">Entrega confirmada (En camino)</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN: Tu pedido se encuentra en camino.</field>
+    </record>
+    <record id="auto_rule_delivery_delivered" model="suplein.sms.auto.rule">
+        <field name="sequence">20</field>
+        <field name="code">delivery_delivered</field>
+        <field name="name">Pedido entregado</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN: Tu pedido ya fue entregado, gracias por tu compra</field>
+    </record>
+    <record id="auto_rule_sale_confirmed" model="suplein.sms.auto.rule">
+        <field name="sequence">30</field>
+        <field name="code">sale_confirmed</field>
+        <field name="name">Pedido confirmado (Ventas)</field>
+        <field name="active_sending" eval="False"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN: Recibimos tu pedido {pedido}. Ya lo estamos preparando.</field>
+    </record>
+    <record id="auto_rule_reventa_15d" model="suplein.sms.auto.rule">
+        <field name="sequence">40</field>
+        <field name="code">reventa_15d</field>
+        <field name="name">Aviso de recompra (15 días)</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="True"/>
+        <field name="body">Hola {primer_nombre}! Tu {producto} ({servicios} servicios) se acaba en {dias}. Pide tu recompra a SUPLEIN y no pares tu progreso.</field>
+    </record>
+    <record id="auto_rule_reventa_7d" model="suplein.sms.auto.rule">
+        <field name="sequence">50</field>
+        <field name="code">reventa_7d</field>
+        <field name="name">Aviso de recompra (7 días)</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="True"/>
+        <field name="body">Hola {primer_nombre}! Te quedan {dias} de {producto} ({servicios} servicios). Asegura hoy tu recompra con SUPLEIN.</field>
+    </record>
+    <record id="auto_rule_reventa_0d" model="suplein.sms.auto.rule">
+        <field name="sequence">60</field>
+        <field name="code">reventa_0d</field>
+        <field name="name">Aviso de recompra (0 días)</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="True"/>
+        <field name="body">Hola {primer_nombre}! Hoy se acaba tu {producto} ({servicios} servicios). Escribenos y te lo reponemos con SUPLEIN.</field>
+    </record>
+    <record id="auto_rule_stock_alert" model="suplein.sms.auto.rule">
+        <field name="sequence">70</field>
+        <field name="code">stock_alert</field>
+        <field name="name">Alerta interna de stock bajo</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN STOCK: {producto} ({sku}) agotado o critico. Stock actual: {stock} uds.</field>
+    </record>
+</odoo>

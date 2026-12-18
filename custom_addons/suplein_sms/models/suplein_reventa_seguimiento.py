@@ -16,6 +16,22 @@ _logger = logging.getLogger(__name__)
 class SupleinReventaSeguimiento(models.Model):
     _inherit = "suplein.reventa.seguimiento"
 
+    def _enviar_aviso_sms(self, hito, force_test=False, manual=False):
+        """Respeta el interruptor y el opt-out de la regla `reventa_<hito>`; las pruebas
+        (force_test) no se bloquean. Sin regla se conserva el comportamiento de reventa."""
+        rule = self.env["suplein.sms.auto.rule"]._get_rule("reventa_" + hito)
+        motivo = None
+        if rule and not force_test:
+            if not rule.active_sending:
+                motivo = "desactivado"
+            elif rule.respect_opt_out and self.partner_id._suplein_sms_bloqueado():
+                motivo = "opt_out"
+        if motivo:
+            if manual:
+                self.message_post(body="SMS de aviso %s no enviado (%s)." % (hito, motivo))
+            return {"ok": False, "dry_run": False, "code": None, "error": motivo}
+        return super()._enviar_aviso_sms(hito, force_test=force_test, manual=manual)
+
     def _sms_mensaje(self, hito):
         self.ensure_one()
         return self._sms_mensaje_plantilla(hito) or super()._sms_mensaje(hito)
@@ -24,10 +40,15 @@ class SupleinReventaSeguimiento(models.Model):
         """Texto renderizado con la plantilla del hito, o False para usar el de reventa."""
         if hito not in REVENTA_DEFAULTS:
             return False
-        Template = self.env["suplein.sms.template"]
-        if not Template.has_access("read"):
-            return False
-        plantilla = Template.search([("reventa_stage", "=", hito)], limit=1)   # solo activas
+        # Fuente principal: «Mensajes automáticos». La plantilla antigua es solo respaldo.
+        rule = self.env["suplein.sms.auto.rule"]._get_rule("reventa_" + hito)
+        if rule:
+            plantilla = rule
+        else:
+            Template = self.env["suplein.sms.template"]
+            if not Template.has_access("read"):
+                return False
+            plantilla = Template.search([("reventa_stage", "=", hito)], limit=1)   # solo activas
         if not plantilla:
             return False
         if sms_text.placeholders_desconocidos(plantilla.body, sms_text.PLACEHOLDERS_REVENTA):

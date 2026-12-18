@@ -46,11 +46,14 @@ class ProductProduct(models.Model):
             umbral = int(str(icp.get_param(PARAM_THRESHOLD, THRESHOLD_DEFAULT)).strip())
         except ValueError:
             umbral = THRESHOLD_DEFAULT
+        # El texto se edita en «Mensajes automáticos» (regla stock_alert); el parámetro es respaldo.
+        rule = self.env["suplein.sms.auto.rule"]._get_rule("stock_alert")
         return {
             "enabled": str(icp.get_param(PARAM_ENABLED, "0")).strip().lower() in ("1", "true", "yes", "on"),
             "phone": (icp.get_param(PARAM_PHONE) or "").strip(),
             "threshold": umbral,
-            "message": (icp.get_param(PARAM_MESSAGE) or "").strip() or MESSAGE_DEFAULT,
+            "message": ((rule.body if rule else "") or "").strip()
+                       or (icp.get_param(PARAM_MESSAGE) or "").strip() or MESSAGE_DEFAULT,
         }
 
     def _suplein_stock_alert_mensaje(self, plantilla):
@@ -84,7 +87,8 @@ class ProductProduct(models.Model):
         (productos - bajos).filtered("suplein_stock_alert_sent").write(
             {"suplein_stock_alert_sent": False})
 
-        if not cfg["enabled"]:
+        rule = self.env["suplein.sms.auto.rule"]._get_rule("stock_alert")
+        if not cfg["enabled"] or (rule and not rule.active_sending):
             return 0
         svc = self.env["suplein.labsmobile.service"]
         destino = svc.normalize_phone_co(cfg["phone"])
@@ -189,6 +193,9 @@ class SupleinSmsStockAlertConfig(models.TransientModel):
         icp.set_param(PARAM_PHONE, phone)
         icp.set_param(PARAM_THRESHOLD, str(self.threshold))
         icp.set_param(PARAM_MESSAGE, message)
+        rule = self.env["suplein.sms.auto.rule"]._get_rule("stock_alert")
+        if rule and rule.body != message:
+            rule.write({"body": message})    # una sola fuente de texto
         return {"type": "ir.actions.client", "tag": "display_notification",
                 "params": {"title": _("Alertas de stock"), "message": _("Configuración guardada."),
                            "type": "success", "sticky": False}}

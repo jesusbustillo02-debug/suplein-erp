@@ -12,8 +12,9 @@
               action="sms_campaign_action" groups="sales_team.group_sale_manager"/>
     <menuitem id="menu_sms_templates" name="Plantillas" parent="menu_sms_root" sequence="30"
               action="sms_template_action"/>
-    <menuitem id="menu_sms_reventa" name="Mensajes de Reventa" parent="menu_sms_root" sequence="35"
-              action="sms_reventa_action" groups="sales_team.group_sale_manager"/>
+
+    <menuitem id="menu_sms_auto_rules" name="Mensajes automáticos" parent="menu_sms_root" sequence="35"
+              action="sms_auto_rule_action" groups="sales_team.group_sale_salesman"/>
     <menuitem id="menu_sms_stock_alert" name="Alertas de stock" parent="menu_sms_root" sequence="37"
               action="sms_stock_alert_action" groups="sales_team.group_sale_manager"/>
     <menuitem id="menu_sms_logs" name="Historial de envíos" parent="menu_sms_root" sequence="40"

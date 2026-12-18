@@ -44,6 +44,11 @@ class TestReventaTemplates(TransactionCase):
         # (solo dentro de la transacción del test; se revierte).
         for hito, plantilla in cls.tpl.items():
             plantilla.write({"body": REVENTA_DEFAULTS[hito], "active": True})
+        # Estas pruebas cubren el respaldo por plantilla: sin regla de «Mensajes automáticos».
+        parche = patch.object(type(cls.env["suplein.sms.auto.rule"]), "_get_rule",
+                              lambda self, code: self.browse())
+        parche.start()
+        cls.addClassCleanup(parche.stop)
 
     def _seg(self, dias_restantes, partner=None):
         seg = self.Seg.create({"partner_id": (partner or self.partner).id, "product_id": self.product.id,
