@@ -57,4 +57,20 @@
         <field name="respect_opt_out" eval="False"/>
         <field name="body">SUPLEIN STOCK: {producto} ({sku}) agotado o critico. Stock actual: {stock} uds.</field>
     </record>
+    <record id="auto_rule_internal_order_whatsapp" model="suplein.sms.auto.rule">
+        <field name="sequence">80</field>
+        <field name="code">internal_order_whatsapp</field>
+        <field name="name">Alerta interna: nuevo pedido WhatsApp</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN WPP: Nuevo pedido {pedido} de {nombre} ({telefono}) por ${total} COP. Ciudad: {ciudad}.</field>
+    </record>
+    <record id="auto_rule_internal_order_medusa" model="suplein.sms.auto.rule">
+        <field name="sequence">90</field>
+        <field name="code">internal_order_medusa</field>
+        <field name="name">Alerta interna: nuevo pedido web (Medusa)</field>
+        <field name="active_sending" eval="True"/>
+        <field name="respect_opt_out" eval="False"/>
+        <field name="body">SUPLEIN WEB: Nuevo pedido {pedido} de {nombre} ({telefono}) por ${total} COP. Estado: {estado_pago}.</field>
+    </record>
 </odoo>

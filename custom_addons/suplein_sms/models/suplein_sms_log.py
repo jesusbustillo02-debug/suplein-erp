@@ -31,7 +31,8 @@ class SupleinSmsLog(models.Model):
                                   ondelete="set null")
     origin = fields.Selection([("manual", "Manual"), ("campaign", "Campaña"),
                                ("stock_alert", "Alerta de stock"),
-                               ("auto", "Mensaje automático")], string="Origen",
+                               ("auto", "Mensaje automático"),
+                               ("internal_order_alert", "Alerta interna de pedido")], string="Origen",
                               required=True, readonly=True)
     body = fields.Text(string="Texto", readonly=True)
     state = fields.Selection(LOG_STATES, string="Estado", required=True, readonly=True,

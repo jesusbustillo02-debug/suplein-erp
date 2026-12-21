@@ -228,7 +228,7 @@ def _crear_cotizacion(env, datos):
         if existente:
             missing = [l.name for l in existente.order_line
                        if l.display_type == "line_note" and l.name.startswith("[SKU no encontrado")]
-            return _respuesta(existente, existente.source_id.name or datos["source"], missing)
+            return _respuesta(existente, existente.source_id.name or datos["source"], missing), False
 
     partner = _partner_para(env, datos)
     Source = env["utm.source"]
@@ -262,7 +262,22 @@ def _crear_cotizacion(env, datos):
         "note": nota,
         "order_line": lineas,
     })
-    return _respuesta(order, source.name, missing)
+    return _respuesta(order, source.name, missing), True
+
+
+def _avisar_pedido_nuevo(db, uid, order_id, datos):
+    """Alerta interna por SMS, si `suplein_sms` está instalado. Corre en otra transacción, con la
+    cotización ya guardada: nada de lo que falle aquí puede perderla ni cambiar la respuesta."""
+    try:
+        with Registry(db).cursor() as cr:
+            env = api.Environment(cr, uid, {})
+            if "suplein.sms.auto.rule" in env:
+                env["suplein.sms.auto.rule"]._suplein_notify_internal_new_order(
+                    env["sale.order"].browse(order_id), "internal_order_whatsapp",
+                    payment_state_label="Cotizacion",
+                    extra={"telefono": datos["phone"], "ciudad": datos["city"]})
+    except Exception as exc:  # noqa: BLE001 - el pedido ya está guardado
+        _logger.warning("Pedidos WhatsApp: alerta interna no enviada (%s).", type(exc).__name__)
 
 
 class SupleinWhatsappOrdersController(http.Controller):
@@ -307,8 +322,10 @@ class SupleinWhatsappOrdersController(http.Controller):
                 if not uid:
                     return _json(503, {"ok": False, "error": "unavailable"})
                 env = api.Environment(cr, uid, {})
-                resultado = _crear_cotizacion(env, datos)
+                resultado, nueva = _crear_cotizacion(env, datos)
         except Exception:
             _logger.exception("Pedidos WhatsApp: error creando la cotización.")
             return _json(500, {"ok": False, "error": "internal_error"})
+        if nueva:
+            _avisar_pedido_nuevo(db, uid, resultado["quotation_id"], datos)
         return _json(200, resultado)

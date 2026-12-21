@@ -14,6 +14,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.addons.suplein_reventa.models.labsmobile_service import MAX_LEN
 
 from . import sms_text
+from .suplein_sms_stock_alert import PARAM_PHONE
 
 _logger = logging.getLogger(__name__)
 
@@ -31,11 +32,20 @@ EVENTOS = {
     "reventa_0d": _REVENTA_VARS,
     "stock_alert": ("producto", "sku", "stock"),
 }
+# Alertas al equipo de SUPLEIN por un pedido nuevo: van a números internos, no al cliente.
+_PEDIDO_VARS = ("pedido", "nombre", "telefono", "total", "ciudad", "canal", "items_count", "estado_pago")
+ALERTAS_PEDIDO = ("internal_order_whatsapp", "internal_order_medusa")
+EVENTOS.update(dict.fromkeys(ALERTAS_PEDIDO, _PEDIDO_VARS))
+CANALES = {"internal_order_whatsapp": "WhatsApp", "internal_order_medusa": "Web"}
+MAX_NOMBRE_ALERTA = 40
 MUESTRA = {
     "nombre": "Maria Perez", "primer_nombre": "Maria", "pedido": "S00042", "guia": "GU123456",
     "transportadora": "Servientrega", "producto": "Whey Protein 2 lb", "dias": "7 dias",
-    "servicios": "30", "sku": "WHEY-2LB", "stock": "1",
+    "servicios": "30", "sku": "WHEY-2LB", "stock": "1", "telefono": "3001234567",
+    "total": "130.000", "ciudad": "Barranquilla", "canal": "WhatsApp", "items_count": "2",
+    "estado_pago": "Cotizacion",
 }
+MUESTRA_POR_CODIGO = {"internal_order_medusa": {"canal": "Web", "estado_pago": "Pagado"}}
 
 
 class SupleinSmsAutoRule(models.Model):
@@ -56,6 +66,11 @@ class SupleinSmsAutoRule(models.Model):
         [("all", "Todos los pedidos"), ("manual_only", "Solo locales / WhatsApp"),
          ("web_only", "Solo tienda web (Medusa)")], string="Pedidos", default="all", required=True,
         help="Evita el doble SMS cuando la tienda web ya envía sus propios avisos.")
+    internal_phones = fields.Char(
+        string="Números internos",
+        help="Celulares colombianos que reciben la alerta, separados por coma. Vacío: se usa el "
+             "celular interno de SMS Marketing > Alertas de stock.")
+    is_internal_order = fields.Boolean(compute="_compute_is_internal_order")
     char_count = fields.Integer(string="Caracteres", compute="_compute_texto")
     gsm_warning = fields.Char(string="Aviso de longitud", compute="_compute_texto")
     available_variables = fields.Char(string="Variables permitidas", compute="_compute_variables")
@@ -91,12 +106,18 @@ class SupleinSmsAutoRule(models.Model):
         svc = self.env["suplein.labsmobile.service"]
         return svc.sanitize_gsm(self._render_text(self.body, valores, self._variables()))
 
+    @api.depends("code")
+    def _compute_is_internal_order(self):
+        for rec in self:
+            rec.is_internal_order = rec.code in ALERTAS_PEDIDO
+
     @api.depends("body", "code")
     def _compute_texto(self):
         svc = self.env["suplein.labsmobile.service"]
         for rec in self:
             limpio = svc.sanitize_gsm(rec.body, 1000)
-            preview = rec._render_text(rec.body, MUESTRA, rec._variables())
+            muestra = dict(MUESTRA, **MUESTRA_POR_CODIGO.get(rec.code, {}))
+            preview = rec._render_text(rec.body, muestra, rec._variables())
             rec.char_count = len(limpio)
             rec.preview_text = svc.sanitize_gsm(preview)
             largo = max(len(limpio), len(preview))
@@ -120,6 +141,14 @@ class SupleinSmsAutoRule(models.Model):
                                         malas=", ".join(malas), ok=rec.available_variables))
             if not self.env["suplein.labsmobile.service"].sanitize_gsm(rec.body, 1000):
                 raise ValidationError(_("El mensaje no puede quedar vacío."))
+
+    @api.constrains("internal_phones")
+    def _check_internal_phones(self):
+        svc = self.env["suplein.labsmobile.service"]
+        for rec in self:
+            if any(not svc.normalize_phone_co(n) for n in (rec.internal_phones or "").split(",") if n.strip()):
+                raise ValidationError(_("Números internos: use celulares colombianos (3XXXXXXXXX) "
+                                        "separados por coma."))
 
     def write(self, vals):
         if "code" in vals and any(rec.code != vals["code"] for rec in self):
@@ -166,3 +195,79 @@ class SupleinSmsAutoRule(models.Model):
         Log.sudo().create(dict(Log._vals_resultado(res), phone=msisdn, body=texto, origin="auto",
                                partner_id=partner.id, user_id=self.env.uid))
         return res
+
+    # ------------------------------------------------------------------
+    # Alerta interna de pedido nuevo (WhatsApp / tienda web)
+    # ------------------------------------------------------------------
+    def _telefonos_internos(self):
+        """MSISDN válidos y sin repetir: los de la regla o, si está vacía, el interno de stock."""
+        self.ensure_one()
+        crudo = (self.internal_phones or "").strip()
+        if not crudo:
+            # sudo acotado a leer un parámetro propio.
+            crudo = self.env["ir.config_parameter"].sudo().get_param(PARAM_PHONE) or ""
+        svc = self.env["suplein.labsmobile.service"]
+        numeros = (svc.normalize_phone_co(n) for n in crudo.split(","))
+        return list(dict.fromkeys(n for n in numeros if n))
+
+    @api.model
+    def _valores_pedido(self, order, rule_code, payment_state_label=None, extra=None):
+        partner = order.partner_id
+        extra = {k: v for k, v in (extra or {}).items() if v}
+        telefono = re.sub(r"\D", "", extra.get("telefono") or partner.mobile or partner.phone or "")
+        if len(telefono) == 12 and telefono.startswith("57"):
+            telefono = telefono[2:]
+        estado = payment_state_label or {"captured": "Pagado", "pending": "Pendiente"}.get(
+            order.medusa_payment_status, "Cotizacion")
+        # Sin notas ni la línea negativa del descuento por puntos.
+        lineas = order.order_line.filtered(lambda l: not l.display_type and l.price_unit >= 0)
+        return {
+            "pedido": order.name,
+            "nombre": " ".join((partner.name or "").split())[:MAX_NOMBRE_ALERTA].strip(),
+            "telefono": telefono,
+            "total": "{:,.0f}".format(order.amount_total).replace(",", "."),
+            "ciudad": extra.get("ciudad") or order.partner_shipping_id.city or partner.city,
+            "canal": CANALES.get(rule_code, ""),
+            "items_count": "%g" % sum(lineas.mapped("product_uom_qty")),
+            "estado_pago": estado,
+        }
+
+    @api.model
+    def _suplein_notify_internal_new_order(self, order, rule_code, payment_state_label=None, extra=None):
+        """Avisa al equipo, una sola vez por pedido, que entró `order`. `extra` puede traer
+        `telefono` y `ciudad` tal como llegaron en el pedido. Devuelve True si algún SMS salió (o se
+        simuló). Privado (no RPC) y nunca lanza: la recepción del pedido no depende del SMS."""
+        if rule_code not in ALERTAS_PEDIDO:
+            return False
+        try:
+            with self.env.cr.savepoint():
+                # sudo acotado: quien recibe el pedido es un usuario técnico sin acceso a reglas,
+                # parámetros ni historial; destino y texto salen solo de la regla y del pedido.
+                order = order.sudo()
+                order.ensure_one()
+                if order.suplein_sms_internal_alert_sent:
+                    return False
+                rule = self._get_rule(rule_code)
+                if not rule or not rule.active_sending:
+                    return False
+                telefonos = rule._telefonos_internos()
+                if not telefonos:
+                    _logger.warning("suplein_sms: %s sin un celular interno válido; no se envía.", rule_code)
+                    return False
+                texto = rule._render(self._valores_pedido(order, rule_code, payment_state_label, extra))
+                if not texto:
+                    return False
+                svc = self.env["suplein.labsmobile.service"].sudo()
+                Log = self.env["suplein.sms.log"].sudo()
+                enviado = False
+                for msisdn in telefonos:
+                    res = svc._send_sms(msisdn, texto)
+                    Log.create(dict(Log._vals_resultado(res), phone=msisdn, body=texto,
+                                    origin="internal_order_alert", user_id=self.env.uid))
+                    enviado = enviado or res["ok"]
+                if enviado:
+                    order.suplein_sms_internal_alert_sent = True
+                return enviado
+        except Exception as exc:  # noqa: BLE001 - jamás bloquear ni revertir un pedido
+            _logger.warning("suplein_sms: alerta interna %s no enviada (%s).", rule_code, type(exc).__name__)
+        return False

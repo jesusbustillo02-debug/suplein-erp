@@ -9,7 +9,9 @@
                 <field name="name"/>
                 <field name="code" optional="hide"/>
                 <field name="body"/>
-                <field name="channel_scope" optional="show"/>
+                <field name="is_internal_order" column_invisible="1"/>
+                <field name="channel_scope" optional="show" invisible="is_internal_order"/>
+                <field name="internal_phones" optional="show" invisible="not is_internal_order"/>
                 <field name="char_count"/>
                 <field name="active_sending" widget="boolean_toggle"/>
             </list>
@@ -28,8 +30,11 @@
                             <field name="active_sending" widget="boolean_toggle"/>
                         </group>
                         <group>
-                            <field name="channel_scope"/>
-                            <field name="respect_opt_out"/>
+                            <field name="is_internal_order" invisible="1"/>
+                            <field name="channel_scope" invisible="is_internal_order"/>
+                            <field name="respect_opt_out" invisible="is_internal_order"/>
+                            <field name="internal_phones" invisible="not is_internal_order"
+                                   placeholder="3001234567, 3116465141"/>
                             <field name="char_count"/>
                         </group>
                     </group>

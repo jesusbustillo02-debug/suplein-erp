@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""SMS opcional «pedido confirmado» (regla `sale_confirmed`, apagada por defecto)."""
+"""SMS opcional «pedido confirmado» (regla `sale_confirmed`, apagada por defecto) y marca de la
+alerta interna de pedido nuevo. Crear o confirmar un pedido a mano no dispara esa alerta."""
 import logging
 
 from odoo import fields, models
@@ -11,6 +12,9 @@ class SaleOrder(models.Model):
     _inherit = "sale.order"
 
     suplein_sms_confirmed_sent = fields.Boolean(string="SMS de confirmación enviado", copy=False, readonly=True)
+
+    suplein_sms_internal_alert_sent = fields.Boolean(
+        string="Alerta interna de pedido enviada", default=False, copy=False, readonly=True)
 
     def action_confirm(self):
         res = super().action_confirm()

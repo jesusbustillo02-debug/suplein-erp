@@ -191,4 +191,8 @@ class SupleinMedusaEvento(models.Model):
             resultado = "Orden %s creada en borrador: pendiente por confirmar pago (cliente: %s)" % (
                 order.name, resultado_cliente)
         self.write({"sale_order_id": order.id, "partner_id": partner.id, "resultado": resultado})
+        # Solo pedidos nuevos (los reenvíos salen arriba) y al final, cuando ya no queda nada que
+        # pueda rechazar la orden. El helper no lanza; `suplein_sms` es opcional para el puente.
+        if "suplein.sms.auto.rule" in self.env:
+            self.env["suplein.sms.auto.rule"]._suplein_notify_internal_new_order(order, "internal_order_medusa")
         return True
