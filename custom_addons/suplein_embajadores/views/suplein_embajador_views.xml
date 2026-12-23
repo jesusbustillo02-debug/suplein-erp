@@ -11,6 +11,10 @@
                 <field name="city" optional="hide"/>
                 <field name="commission_rate" optional="show"/>
                 <field name="discount_percent" optional="hide"/>
+                <field name="current_score_percent" string="Constancia del mes (%)" optional="show"
+                       decoration-success="current_eligible or current_redeemed"/>
+                <field name="current_eligible" column_invisible="True"/>
+                <field name="current_redeemed" column_invisible="True"/>
                 <field name="total_visits"/>
                 <field name="total_orders"/>
                 <field name="conversion_rate" optional="show"/>
@@ -47,6 +51,10 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box" invisible="not id">
+                        <button name="action_ver_constancia" type="object" class="oe_stat_button" icon="fa-calendar-check-o"
+                                invisible="not month_ids">
+                            <div class="o_stat_info"><span class="o_stat_text">Constancia mensual</span></div>
+                        </button>
                         <button name="action_ver_visitas" type="object" class="oe_stat_button" icon="fa-eye">
                             <field name="total_visits" widget="statinfo"/>
                         </button>
@@ -57,6 +65,44 @@
                     <div class="oe_title">
                         <label for="partner_id"/>
                         <h1><field name="partner_id" readonly="id" placeholder="Cliente"/></h1>
+                    </div>
+                    <field name="current_eligible" invisible="1"/>
+                    <field name="current_redeemed" invisible="1"/>
+                    <field name="current_ondemand_requested" invisible="1"/>
+                    <div name="constancia_mes" class="border rounded p-3 mb-4" invisible="not id or state != 'active'">
+                        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+                            <h3 class="mb-0">Constancia · <field name="current_period_label" class="d-inline"/></h3>
+                            <h2 class="mb-0"><field name="current_score_percent" class="d-inline"/> %</h2>
+                            <span class="text-muted">
+                                Mínimo para canje: <field name="current_threshold_percent" class="d-inline"/> %
+                            </span>
+                            <span class="badge text-bg-success" invisible="not current_eligible">Puede canjear</span>
+                            <span class="badge text-bg-info" invisible="not current_redeemed">Canje entregado</span>
+                            <button name="action_marcar_canje" type="object" string="Marcar canje del mes entregado"
+                                    class="btn-primary ms-auto" groups="sales_team.group_sale_manager"
+                                    invisible="not current_eligible"/>
+                        </div>
+                        <group>
+                            <group>
+                                <field name="current_stories"/>
+                                <field name="current_collabs"/>
+                                <field name="current_ondemand" invisible="not current_ondemand_requested"/>
+                            </group>
+                            <group>
+                                <field name="current_visits"/>
+                                <field name="current_orders"/>
+                            </group>
+                        </group>
+                        <div class="d-flex flex-wrap gap-2" groups="sales_team.group_sale_manager">
+                            <button name="action_sumar_historia" type="object" string="+1 Historia" class="btn-secondary"/>
+                            <button name="action_sumar_collab" type="object" string="+1 Collab IG" class="btn-secondary"/>
+                            <button name="action_solicitar_ondemand" type="object" string="Solicitar On-Demand"
+                                    class="btn-secondary" invisible="current_ondemand_requested"/>
+                            <button name="action_sumar_ondemand" type="object" string="+1 On-Demand"
+                                    class="btn-secondary" invisible="not current_ondemand_requested"/>
+                            <button name="action_solicitar_ondemand" type="object" string="Retirar solicitud On-Demand"
+                                    class="btn-link" invisible="not current_ondemand_requested"/>
+                        </div>
                     </div>
                     <group>
                         <group string="Enlace y código">
@@ -88,6 +134,37 @@
                         </group>
                     </group>
                     <field name="notes" placeholder="Notas internas"/>
+                    <notebook invisible="not month_ids">
+                        <page string="Historial mensual" name="historial_mensual">
+                            <field name="month_ids">
+                                <list decoration-success="redemption_state == 'redeemed'">
+                                    <field name="period_label"/>
+                                    <field name="score_percent"/>
+                                    <field name="stories_count"/>
+                                    <field name="collabs_count"/>
+                                    <field name="ondemand_requested" optional="hide"/>
+                                    <field name="ondemand_count"/>
+                                    <field name="visits_count"/>
+                                    <field name="orders_count"/>
+                                    <field name="pending_orders_count" optional="hide"/>
+                                    <field name="redemption_state" widget="badge"
+                                           decoration-success="redemption_state == 'redeemed'"/>
+                                    <field name="redeemed_product_note"/>
+                                    <field name="redeemed_at" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Actividades" name="actividades">
+                            <field name="activity_log_ids">
+                                <list>
+                                    <field name="logged_at"/>
+                                    <field name="activity_type"/>
+                                    <field name="note"/>
+                                    <field name="logged_by"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
                     <group string="Usuarios anteriores" invisible="not alias_ids">
                         <field name="alias_ids" nolabel="1" colspan="2">
                             <list>

@@ -16,6 +16,8 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import email_normalize
 
+from .suplein_embajador_periodo import periodo_colombia
+
 GRUPO_GERENTE = "sales_team.group_sale_manager"
 SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,29}")
 COUPON_RE = re.compile(r"[A-Z0-9]{3,30}")
@@ -85,7 +87,7 @@ class SupleinEmbajador(models.Model):
     # Datos de pago: solo gerentes de Ventas.
     payout_method = fields.Selection(
         [("transferencia", "Transferencia (Nequi/Bancolombia)"), ("productos", "Canje en suplementos SUPLEIN")],
-        string="Forma de pago", groups=GRUPO_GERENTE)
+        string="Forma de pago", default="productos", groups=GRUPO_GERENTE)
     payout_details = fields.Char(string="Datos de pago", groups=GRUPO_GERENTE)
 
     alias_ids = fields.One2many("suplein.embajador.slug.alias", "ambassador_id", string="Usuarios anteriores",
@@ -103,6 +105,23 @@ class SupleinEmbajador(models.Model):
     commission_pending_cop = fields.Monetary(string="Comisión pendiente", compute="_compute_kpis")
     commission_approved_cop = fields.Monetary(string="Comisión por pagar", compute="_compute_kpis")
     commission_paid_cop = fields.Monetary(string="Comisión pagada", compute="_compute_kpis")
+
+    # Constancia del mes en curso (hora de Colombia); el cálculo vive en suplein.embajador.mes.
+    month_ids = fields.One2many("suplein.embajador.mes", "ambassador_id", string="Historial mensual", readonly=True)
+    activity_log_ids = fields.One2many("suplein.embajador.actividad", "ambassador_id", string="Actividades",
+                                       readonly=True)
+    current_period_label = fields.Char(string="Mes en curso", compute="_compute_mes_actual")
+    current_score_percent = fields.Float(string="Constancia (%)", compute="_compute_mes_actual", digits=(5, 1))
+    current_threshold_percent = fields.Float(string="Mínimo para canje (%)", compute="_compute_mes_actual",
+                                             digits=(5, 1))
+    current_eligible = fields.Boolean(string="Puede canjear", compute="_compute_mes_actual")
+    current_redeemed = fields.Boolean(string="Canje del mes entregado", compute="_compute_mes_actual")
+    current_ondemand_requested = fields.Boolean(string="On-Demand solicitado", compute="_compute_mes_actual")
+    current_stories = fields.Char(string="Historias", compute="_compute_mes_actual")
+    current_collabs = fields.Char(string="Collabs IG", compute="_compute_mes_actual")
+    current_visits = fields.Char(string="Visitas del mes", compute="_compute_mes_actual")
+    current_orders = fields.Char(string="Compras web", compute="_compute_mes_actual")
+    current_ondemand = fields.Char(string="On-Demand", compute="_compute_mes_actual")
 
     _sql_constraints = [
         ("partner_unique", "UNIQUE(partner_id)", "Este cliente ya tiene un perfil de embajador."),
@@ -158,6 +177,30 @@ class SupleinEmbajador(models.Model):
             rec.commission_pending_cop = montos.get((rec.id, "pending"), 0.0)
             rec.commission_approved_cop = montos.get((rec.id, "approved"), 0.0)
             rec.commission_paid_cop = montos.get((rec.id, "paid"), 0.0)
+
+    @api.depends("state", "month_ids.stories_count", "month_ids.collabs_count", "month_ids.ondemand_count",
+                 "month_ids.ondemand_requested", "month_ids.redemption_state", "commission_ids.state",
+                 "commission_ids.approved_at")
+    @api.depends_context("company")
+    def _compute_mes_actual(self):
+        por_embajador = {mes.ambassador_id.id: mes for mes in self._origin._suplein_meses_actuales()}
+        for rec in self:
+            mes = por_embajador.get(rec._origin.id, self.env["suplein.embajador.mes"])
+            criterios = mes._suplein_criterios() if mes else {}
+            rec.current_period_label = mes.period_label
+            rec.current_score_percent = mes.score_percent
+            rec.current_threshold_percent = mes.threshold_percent
+            rec.current_eligible = mes.eligible_for_redemption
+            rec.current_redeemed = mes.redemption_state == "redeemed"
+            rec.current_ondemand_requested = mes.ondemand_requested
+            for clave in ("stories", "collabs", "visits", "ondemand"):
+                rec["current_" + clave] = criterios and _(
+                    "%(actual)s de %(meta)s · %(puntos).1f pts", actual=criterios[clave]["current"],
+                    meta=criterios[clave]["target"], puntos=criterios[clave]["points"])
+            rec.current_orders = criterios and _(
+                "%(actual)s · %(puntos).1f pts (%(pendientes)s por entregar)",
+                actual=criterios["orders"]["current"], puntos=criterios["orders"]["points"],
+                pendientes=criterios["orders"]["pending"])
 
     @api.onchange("slug")
     def _onchange_slug(self):
@@ -340,6 +383,61 @@ class SupleinEmbajador(models.Model):
     def action_reabrir(self):
         return self._suplein_cambiar_estado(("rejected",), "pending")
 
+    # ------------------------------------------------------------------
+    # Constancia mensual: botones rápidos sobre el mes en curso (gerentes de Ventas)
+    # ------------------------------------------------------------------
+    def _suplein_meses_actuales(self):
+        """Constancia del mes en curso de cada embajador. Si aún no hay registro usa uno en memoria
+        (sin guardar), así consultar el puntaje nunca escribe."""
+        Mes, periodo = self.env["suplein.embajador.mes"], periodo_colombia()
+        meses = Mes.search([("ambassador_id", "in", self.ids), ("period_key", "=", periodo)])
+        for embajador in self - meses.ambassador_id:
+            meses += Mes.new({"ambassador_id": embajador.id, "period_key": periodo, "redemption_state": "none"})
+        return meses
+
+    def _suplein_mes_editable(self):
+        """Registro del mes en curso, creado si no existe."""
+        self.ensure_one()
+        self._suplein_check_gerente()
+        if self.state != "active":
+            raise UserError(_("%s no está activo: su constancia no se registra.", self.display_name))
+        mes = self._suplein_meses_actuales()
+        return mes if mes.id else mes.create({"ambassador_id": self.id, "period_key": mes.period_key})
+
+    def action_sumar_historia(self):
+        for rec in self:
+            mes = rec._suplein_mes_editable()
+            mes._suplein_registrar_actividad("story", _("+1 historia"), {"stories_count": mes.stories_count + 1})
+        return True
+
+    def action_sumar_collab(self):
+        for rec in self:
+            mes = rec._suplein_mes_editable()
+            mes._suplein_registrar_actividad("collab", _("+1 collab"), {"collabs_count": mes.collabs_count + 1})
+        return True
+
+    def action_solicitar_ondemand(self):
+        """Activa o retira la solicitud del mes. Lo ya entregado se conserva."""
+        for rec in self:
+            mes = rec._suplein_mes_editable()
+            solicitado = not mes.ondemand_requested
+            mes._suplein_registrar_actividad(
+                "ondemand", _("Contenido solicitado") if solicitado else _("Solicitud retirada"),
+                {"ondemand_requested": solicitado})
+        return True
+
+    def action_sumar_ondemand(self):
+        for rec in self:
+            mes = rec._suplein_mes_editable()
+            if not mes.ondemand_requested:
+                raise UserError(_("Primero solicita contenido On-Demand a %s para este mes.", rec.display_name))
+            mes._suplein_registrar_actividad("ondemand", _("+1 contenido entregado"),
+                                             {"ondemand_count": mes.ondemand_count + 1})
+        return True
+
+    def action_marcar_canje(self):
+        return self._suplein_mes_editable().action_marcar_canje()
+
     def _suplein_accion_relacionada(self, xmlid):
         self.ensure_one()
         accion = self.env["ir.actions.act_window"]._for_xml_id(xmlid)
@@ -349,6 +447,9 @@ class SupleinEmbajador(models.Model):
 
     def action_ver_comisiones(self):
         return self._suplein_accion_relacionada("suplein_embajadores.suplein_embajador_comision_action")
+
+    def action_ver_constancia(self):
+        return self._suplein_accion_relacionada("suplein_embajadores.suplein_embajador_mes_action")
 
     def action_ver_visitas(self):
         return self._suplein_accion_relacionada("suplein_embajadores.suplein_embajador_visita_action")

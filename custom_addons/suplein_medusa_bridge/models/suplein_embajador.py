@@ -183,7 +183,7 @@ class SupleinEmbajador(models.Model):
         comisiones = self.env["suplein.embajador.comision"].search(
             [("ambassador_id", "=", embajador.id)], order="create_date desc, id desc",
             limit=MAX_COMISIONES_RECIENTES)
-        return 200, {
+        resumen = {
             "ok": True,
             "is_ambassador": True,
             **{campo: publico[campo] for campo in ("state", "slug", "coupon_code", "display_name",
@@ -208,6 +208,28 @@ class SupleinEmbajador(models.Model):
                 "commission_cop": round(c.commission_amount_cop),
                 "state": c.state,
             } for c in comisiones],
+        }
+        if embajador.state == "active":
+            resumen["monthly_score"] = embajador._suplein_medusa_constancia()
+        return 200, resumen
+
+    def _suplein_medusa_constancia(self):
+        """Constancia del mes en curso (hora de Colombia) para /cuenta. No escribe: si el equipo aún no
+        ha registrado nada este mes, se calcula en memoria con las visitas y compras."""
+        self.ensure_one()
+        mes = self._suplein_meses_actuales()
+        criterios = mes._suplein_criterios()
+        for criterio in criterios.values():
+            criterio["points"] = round(criterio["points"], 2)
+        return {
+            "period": mes.period_key,
+            "period_label": mes.period_label,
+            "score_percent": mes.score_percent,
+            "threshold_percent": mes.threshold_percent,
+            "eligible_for_redemption": mes.eligible_for_redemption,
+            "redemption_state": mes.redemption_state,
+            "ondemand_requested": mes.ondemand_requested,
+            "criteria": criterios,
         }
 
     @api.model
@@ -240,8 +262,25 @@ class SupleinEmbajador(models.Model):
                      "next_change_at": _iso(embajador._suplein_proximo_cambio_usuario())}
 
 
+class SupleinEmbajadorMes(models.Model):
+    _inherit = "suplein.embajador.mes"
+
+    @api.model
+    def _suplein_dominio_comision_web(self):
+        return [("suplein_es_web", "=", True)]
+
+
 class SupleinEmbajadorComision(models.Model):
     _inherit = "suplein.embajador.comision"
+
+    # Guardado en la comisión para que el puntaje mensual sea igual para todos: un vendedor no puede leer
+    # los pedidos de otros, así que no serviría filtrar por el pedido.
+    suplein_es_web = fields.Boolean(string="Pedido web", compute="_compute_suplein_es_web", store=True)
+
+    @api.depends("sale_order_id.medusa_order_id")
+    def _compute_suplein_es_web(self):
+        for comision in self:
+            comision.suplein_es_web = bool(comision.sale_order_id.medusa_order_id)
 
     @api.model
     def _suplein_operador_tecnico(self):

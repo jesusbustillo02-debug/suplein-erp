@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_embajador_canje_wizard_view_form" model="ir.ui.view">
+        <field name="name">suplein.embajador.canje.wizard.form</field>
+        <field name="model">suplein.embajador.canje.wizard</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="month_id" options="{'no_open': True}"/>
+                    <field name="score_percent"/>
+                    <field name="product_note" placeholder="Ej.: Creatina 300 g"/>
+                </group>
+                <p class="text-muted">
+                    Solo queda registrada la entrega: descuenta el producto del inventario como siempre lo haces.
+                </p>
+                <footer>
+                    <button name="action_confirmar" type="object" string="Confirmar entrega" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

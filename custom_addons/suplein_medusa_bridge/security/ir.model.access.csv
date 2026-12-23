@@ -33,3 +33,4 @@ access_suplein_medusa_bridge_embajador,suplein.embajador bridge (escribe solo en
 access_suplein_medusa_bridge_embajador_alias,suplein.embajador.slug.alias bridge (alta al cambiar de usuario),suplein_embajadores.model_suplein_embajador_slug_alias,group_medusa_bridge_integration,1,0,1,0
 access_suplein_medusa_bridge_embajador_visita,suplein.embajador.visita bridge,suplein_embajadores.model_suplein_embajador_visita,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_embajador_comision,suplein.embajador.comision bridge (solo pedidos web por regla),suplein_embajadores.model_suplein_embajador_comision,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_embajador_mes,suplein.embajador.mes bridge (solo lectura; enlazados por regla),suplein_embajadores.model_suplein_embajador_mes,group_medusa_bridge_integration,1,0,0,0

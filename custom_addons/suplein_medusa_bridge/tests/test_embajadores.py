@@ -11,6 +11,8 @@ from odoo import Command, fields
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
 
+from odoo.addons.suplein_embajadores.models.suplein_embajador_periodo import nombre_periodo, periodo_colombia, rango_utc
+from odoo.addons.suplein_embajadores.tests.test_constancia import PARAMETROS
 from odoo.addons.suplein_medusa_bridge import bridge_security as bs
 
 from .test_orders import _setup_catalogo
@@ -21,6 +23,7 @@ HASH = "c" * 64
 
 
 def _setup_embajador(cls):
+    cls.env.company.write(PARAMETROS)
     cls.partner_emb = cls.env["res.partner"].create({
         "name": "Embajadora Web Test", "email": "emb.web.test@example.com", "phone": "3990008801",
         "medusa_customer_id": "cus_TEST_EMB"})
@@ -156,7 +159,9 @@ class TestEmbajadoresEndpoints(HttpCase):
             res = self._post("ambassadors/summary", {"medusa_customer_id": "cus_TEST_EMB"})
             self.assertEqual(res.status_code, 200, res.text)
             return res
-        self.assertEqual(resumen().json(), {
+        cuerpo = resumen().json()
+        self.assertEqual(cuerpo.pop("monthly_score")["score_percent"], 0.0)
+        self.assertEqual(cuerpo, {
             "ok": True, "is_ambassador": True, "state": "active", "slug": "test-emb-web",
             "coupon_code": "TESTEMBWEB", "display_name": "@test-emb-web", "commission_rate": 10.0,
             "discount_percent": 10.0, "can_change_username": True, "next_username_change_at": None,
@@ -206,6 +211,44 @@ class TestEmbajadoresEndpoints(HttpCase):
         self.assertEqual((cuerpo["is_ambassador"], cuerpo["state"], cuerpo["can_change_username"]),
                          (True, "paused", False))
 
+    def test_resumen_constancia_mensual(self):
+        def constancia():
+            res = self._post("ambassadors/summary", {"medusa_customer_id": "cus_TEST_EMB"})
+            self.assertEqual(res.status_code, 200, res.text)
+            return res.json().get("monthly_score")
+        Mes = self.env["suplein.embajador.mes"]
+        periodo = periodo_colombia()
+        self.assertEqual(constancia()["criteria"]["stories"],
+                         {"current": 0, "target": 6, "points": 0.0, "max_points": 30.0})
+        self.assertFalse(Mes.search([("ambassador_id", "=", self.embajador.id)]), "Consultar no escribe")
+
+        mes = Mes.create({"ambassador_id": self.embajador.id, "period_key": periodo, "stories_count": 6,
+                          "collabs_count": 3})
+        self.env["suplein.embajador.visita"].create([
+            {"ambassador_id": self.embajador.id, "visitor_hash": "v%s" % n} for n in range(75)])
+        _order, comision = self._pedir(60, coupon_code="TESTEMBWEB")
+        cuerpo = constancia()
+        self.assertEqual((cuerpo["score_percent"], cuerpo["criteria"]["orders"]["pending"]), (61.1, 1))
+        comision._suplein_aprobar()
+        self.assertEqual(constancia(), {
+            "period": periodo, "period_label": nombre_periodo(periodo), "score_percent": 83.3,
+            "threshold_percent": 80.0, "eligible_for_redemption": True, "redemption_state": "none",
+            "ondemand_requested": False,
+            "criteria": {
+                "stories": {"current": 6, "target": 6, "points": 30.0, "max_points": 30.0},
+                "collabs": {"current": 3, "target": 4, "points": 15.0, "max_points": 20.0},
+                "visits": {"current": 75, "target": 150, "points": 10.0, "max_points": 20.0},
+                "orders": {"current": 1, "pending": 0, "points_per_order": 20.0, "points": 20.0,
+                           "base_weight": 20.0},
+                "ondemand": {"required": False, "current": 0, "target": 1, "points": 0.0, "max_points": 10.0}}})
+        mes._suplein_canjear("Suplemento interno")
+        res = self._post("ambassadors/summary", {"medusa_customer_id": "cus_TEST_EMB"})
+        cuerpo = res.json()["monthly_score"]
+        self.assertEqual((cuerpo["redemption_state"], cuerpo["eligible_for_redemption"]), ("redeemed", False))
+        self.assertNotIn("Suplemento interno", res.text)
+        self.embajador.action_pausar()
+        self.assertIsNone(constancia(), "Solo para embajadores activos")
+
     def test_postulacion(self):
         def postular(evento, cliente="cus_TEST_POST", **solicitud):
             return self._post("ambassadors/apply", {
@@ -217,7 +260,7 @@ class TestEmbajadoresEndpoints(HttpCase):
         emb = self.env["suplein.embajador"].search([("partner_id.medusa_customer_id", "=", "cus_TEST_POST")])
         self.assertEqual((emb.state, emb.slug, emb.coupon_code, emb.city),
                          ("pending", "test-emb-post", "TESTEMBPOST", "Soledad"))
-        self.assertEqual(emb.create_uid, self.bridge_user)
+        self.assertEqual((emb.create_uid, emb.payout_method), (self.bridge_user, "productos"))
         self.assertFalse(_eventos(self.env, emb), "Una solicitud nueva no se devuelve a la tienda")
         self.assertEqual(postular("emb-post-1", city="Otra").json()["status"], "duplicado")
         self.assertEqual(emb.city, "Soledad")
@@ -341,6 +384,58 @@ class TestEmbajadoresPuente(TransactionCase):
         self.env["suplein.embajador"]._cron_publicar_medusa()
         self.assertEqual(Outbox.search([("event_type", "in", ("order.status.updated", "ambassador.updated"))]), antes)
         self.assertFalse(Outbox.search([("payload_json", "ilike", order.name)]))
+
+    def test_compras_del_mes_solo_web_aprobadas_y_una_vez(self):
+        Mes = self.env["suplein.embajador.mes"]
+        actual, anterior = (Mes.create({"ambassador_id": self.embajador.id, "period_key": p})
+                            for p in (periodo_colombia(), "2020-01"))
+        vendedor = new_test_user(self.env, login="emb_vend_mes", groups="sales_team.group_sale_salesman")
+
+        def conteos(mes):
+            self.env.invalidate_all()
+            # Mismo resultado para el equipo, un vendedor que no ve esos pedidos y el usuario técnico.
+            vistas = {(m.orders_count, m.pending_orders_count, m.score_percent)
+                      for m in (mes, mes.with_user(vendedor), mes.with_user(self.bridge_user))}
+            self.assertEqual(len(vistas), 1, vistas)
+            return vistas.pop()
+
+        manual = self._orden()
+        self._entregar(manual)
+        self.assertEqual(manual.suplein_ambassador_commission_id.state, "approved")
+        self.assertEqual(conteos(actual), (0, 0, 0.0), "Un pedido manual no suma")
+
+        order = self._orden("order_TEST_EMB_MES")
+        order.user_id = self.env.ref("base.user_admin")
+        comision = order.suplein_ambassador_commission_id
+        self.assertEqual(conteos(actual), (0, 1, 0.0))
+        self._entregar(order)
+        self.assertEqual(conteos(actual), (1, 0, 22.2))
+        comision.state = "paid"
+        self.assertEqual(conteos(actual), (1, 0, 22.2))
+        # Manda la fecha de aprobación, con el límite en hora de Colombia.
+        inicio, fin = rango_utc("2020-01")
+        for fecha, esperado in ((inicio, 1), (fin - timedelta(seconds=1), 1), (fin, 0),
+                                (inicio - timedelta(seconds=1), 0)):
+            comision.approved_at = fecha
+            self.assertEqual((conteos(anterior)[0], conteos(actual)[0]), (esperado, 0), fecha)
+        comision.approved_at = False
+        self.assertEqual((conteos(anterior)[0], conteos(actual)[0]), (0, 1), "Sin aprobación: fecha de creación")
+        comision.state = "rejected"
+        self.assertEqual(conteos(actual), (0, 0, 0.0))
+
+    def test_constancia_minimo_privilegio(self):
+        mes = self.env["suplein.embajador.mes"].create({"ambassador_id": self.embajador.id})
+        sin_enlace = self.env["suplein.embajador"].create({
+            "partner_id": self.env["res.partner"].create({"name": "Sin web"}).id, "slug": "test-emb-mesweb"})
+        ajeno = self.env["suplein.embajador.mes"].create({"ambassador_id": sin_enlace.id})
+        tecnico = self.env["suplein.embajador.mes"].with_user(self.bridge_user)
+        self.assertEqual(tecnico.search([("id", "in", (mes | ajeno).ids)]).ids, mes.ids)
+        for operacion in (lambda: tecnico.browse(mes.id).write({"stories_count": 9}),
+                          lambda: tecnico.browse(mes.id).unlink(),
+                          lambda: tecnico.create({"ambassador_id": self.embajador.id, "period_key": "2020-01"}),
+                          lambda: self.env["suplein.embajador.actividad"].with_user(self.bridge_user).search([])):
+            with self.assertRaises(AccessError):
+                operacion()
 
     def test_evento_ambassador_updated(self):
         evento = _eventos(self.env, self.embajador)

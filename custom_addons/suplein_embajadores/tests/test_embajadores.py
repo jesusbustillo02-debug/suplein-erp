@@ -362,6 +362,7 @@ class TestLiquidacion(EmbajadoresCommon):
             "ambassador_id": self.embajador.id, "commission_ids": [Command.set(comisiones.ids)]}, **vals))
 
     def test_pago_completo(self):
+        self.embajador.payout_method = "transferencia"
         comisiones = self._aprobadas()
         accion = comisiones.with_user(self.gerente).action_crear_liquidacion()
         liq = self.env["suplein.embajador.liquidacion"].with_user(self.gerente).browse(accion["res_id"])

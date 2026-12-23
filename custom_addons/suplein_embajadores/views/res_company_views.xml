@@ -10,6 +10,28 @@
                     <group>
                         <field name="suplein_embajador_cooldown_dias"/>
                     </group>
+                    <group name="suplein_amb_constancia">
+                        <group string="Constancia mensual: metas">
+                            <field name="suplein_amb_redemption_threshold"/>
+                            <field name="suplein_amb_stories_target"/>
+                            <field name="suplein_amb_collabs_target"/>
+                            <field name="suplein_amb_visits_target"/>
+                            <field name="suplein_amb_ondemand_target"/>
+                        </group>
+                        <group string="Constancia mensual: puntos">
+                            <field name="suplein_amb_stories_weight"/>
+                            <field name="suplein_amb_collabs_weight"/>
+                            <field name="suplein_amb_visits_weight"/>
+                            <field name="suplein_amb_ondemand_weight"/>
+                            <field name="suplein_amb_order_points"/>
+                            <field name="suplein_amb_orders_base_weight"/>
+                        </group>
+                    </group>
+                    <p class="text-muted">
+                        Puntaje = puntos ganados ÷ suma de pesos (On-Demand solo si se solicitó ese mes).
+                        Para quitar un criterio, deja su peso en 0. Los cambios recalculan también los
+                        meses anteriores; los canjes ya entregados no cambian.
+                    </p>
                 </page>
             </xpath>
         </field>

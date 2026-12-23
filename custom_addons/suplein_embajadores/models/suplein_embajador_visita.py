@@ -3,18 +3,11 @@
 
 `visitor_hash` lo calcula la tienda (hash diario); aquí nunca llega la IP. Las repeticiones del
 mismo día solo suman `hits`, así el conteo de visitas son visitantes únicos."""
-from datetime import datetime
-
-import pytz
 from psycopg2.errors import UniqueViolation
 
 from odoo import api, fields, models
 
-SUPLEIN_TZ = "America/Bogota"
-
-
-def hoy_colombia():
-    return datetime.now(pytz.timezone(SUPLEIN_TZ)).date()
+from .suplein_embajador_periodo import hoy_colombia
 
 
 class SupleinEmbajadorVisita(models.Model):
