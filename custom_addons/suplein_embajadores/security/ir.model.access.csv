@@ -1,0 +1,9 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_suplein_embajador_salesman,suplein.embajador vendedor (lectura),model_suplein_embajador,sales_team.group_sale_salesman,1,0,0,0
+access_suplein_embajador_manager,suplein.embajador gerente ventas,model_suplein_embajador,sales_team.group_sale_manager,1,1,1,0
+access_suplein_embajador_slug_alias_salesman,suplein.embajador.slug.alias vendedor (lectura),model_suplein_embajador_slug_alias,sales_team.group_sale_salesman,1,0,0,0
+access_suplein_embajador_slug_alias_manager,suplein.embajador.slug.alias gerente ventas (alta al cambiar de usuario),model_suplein_embajador_slug_alias,sales_team.group_sale_manager,1,0,1,0
+access_suplein_embajador_visita_salesman,suplein.embajador.visita vendedor (lectura),model_suplein_embajador_visita,sales_team.group_sale_salesman,1,0,0,0
+access_suplein_embajador_comision_salesman,suplein.embajador.comision vendedor (lectura),model_suplein_embajador_comision,sales_team.group_sale_salesman,1,0,0,0
+access_suplein_embajador_comision_manager,suplein.embajador.comision gerente ventas (solo motivo de rechazo),model_suplein_embajador_comision,sales_team.group_sale_manager,1,1,0,0
+access_suplein_embajador_liquidacion_manager,suplein.embajador.liquidacion gerente ventas,model_suplein_embajador_liquidacion,sales_team.group_sale_manager,1,1,1,1

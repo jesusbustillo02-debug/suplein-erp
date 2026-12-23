@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_embajador_comision_view_list" model="ir.ui.view">
+        <field name="name">suplein.embajador.comision.list</field>
+        <field name="model">suplein.embajador.comision</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-muted="state == 'rejected'">
+                <header>
+                    <button name="action_crear_liquidacion" type="object" string="Crear liquidación"
+                            groups="sales_team.group_sale_manager"/>
+                </header>
+                <field name="create_date" string="Fecha"/>
+                <field name="sale_order_id"/>
+                <field name="ambassador_id"/>
+                <field name="attribution_source" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="commissionable_base_cop" sum="Base"/>
+                <field name="commission_rate"/>
+                <field name="commission_amount_cop" sum="Comisiones"/>
+                <field name="state" widget="badge" decoration-warning="state == 'pending'"
+                       decoration-info="state == 'approved'" decoration-success="state == 'paid'"
+                       decoration-danger="state == 'rejected'"/>
+                <field name="settlement_id" optional="hide" groups="sales_team.group_sale_manager"/>
+                <field name="approved_at" optional="hide"/>
+                <field name="paid_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_comision_view_form" model="ir.ui.view">
+        <field name="name">suplein.embajador.comision.form</field>
+        <field name="model">suplein.embajador.comision</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <header>
+                    <button name="action_rechazar" type="object" string="Rechazar"
+                            groups="sales_team.group_sale_manager" invisible="state not in ('pending', 'approved')"
+                            confirm="Esta venta no le dará comisión al embajador. ¿Continuar?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pending,approved,paid"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="display_name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="ambassador_id"/>
+                            <field name="sale_order_id"/>
+                            <field name="attribution_source"/>
+                            <field name="rejection_reason" readonly="state not in ('pending', 'approved')"
+                                   placeholder="Escríbelo solo si vas a rechazarla"/>
+                            <field name="rejected_by" invisible="not rejected_by"/>
+                        </group>
+                        <group>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="commissionable_base_cop"/>
+                            <field name="commission_rate"/>
+                            <field name="commission_amount_cop"/>
+                            <field name="approved_at"/>
+                            <field name="paid_at" invisible="not paid_at"/>
+                            <field name="settlement_id" invisible="not settlement_id"
+                                   groups="sales_team.group_sale_manager"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_comision_view_search" model="ir.ui.view">
+        <field name="name">suplein.embajador.comision.search</field>
+        <field name="model">suplein.embajador.comision</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="ambassador_id"/>
+                <field name="sale_order_id"/>
+                <filter name="filter_pending" string="Pendientes de entrega" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_approved" string="Listas para pago" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_paid" string="Pagadas" domain="[('state', '=', 'paid')]"/>
+                <filter name="filter_rejected" string="Rechazadas" domain="[('state', '=', 'rejected')]"/>
+                <separator/>
+                <filter name="filter_fecha" string="Fecha" date="create_date"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_ambassador" string="Embajador" context="{'group_by': 'ambassador_id'}"/>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_source" string="Origen" context="{'group_by': 'attribution_source'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_comision_action" model="ir.actions.act_window">
+        <field name="name">Comisiones</field>
+        <field name="res_model">suplein.embajador.comision</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no hay comisiones</p>
+            <p>Se crean solas con cada venta de un embajador y se aprueban cuando el pedido queda entregado.</p>
+        </field>
+    </record>
+</odoo>

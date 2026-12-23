@@ -5,13 +5,13 @@
                "entrada idempotente, cola de salida con reintentos, SKU único y sincronización "
                "incremental de stock (todas las bodegas internas) y precio base, alta de clientes y ciclo de "
                "vida de Suplein Premium, ingesta de pedidos web, seguimiento de despachos y canje "
-               "de puntos en el checkout",
-    "version": "18.0.1.10.1",
+               "de puntos en el checkout, embajadores (enlaces, visitas y atribución)",
+    "version": "18.0.1.11.0",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",
     "depends": ["base", "product", "stock", "sale", "sale_stock", "sale_management", "suplein_puntos",
-                "suplein_reventa", "suplein_variantes"],
+                "suplein_reventa", "suplein_variantes", "suplein_embajadores"],
     "external_dependencies": {"python": ["requests"]},
     "data": [
         "security/suplein_medusa_bridge_security.xml",
@@ -25,6 +25,7 @@
         "views/sale_order_views.xml",
         "views/stock_picking_views.xml",
         "views/suplein_medusa_points_views.xml",
+        "views/suplein_embajador_views.xml",
         "data/suplein_web_data.xml",
         "data/ir_cron_data.xml",
     ],

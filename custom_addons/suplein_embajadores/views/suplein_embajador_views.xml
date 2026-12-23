@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_embajador_view_list" model="ir.ui.view">
+        <field name="name">suplein.embajador.list</field>
+        <field name="model">suplein.embajador</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state in ('paused', 'rejected')">
+                <field name="partner_id"/>
+                <field name="slug"/>
+                <field name="coupon_code"/>
+                <field name="city" optional="hide"/>
+                <field name="commission_rate" optional="show"/>
+                <field name="discount_percent" optional="hide"/>
+                <field name="total_visits"/>
+                <field name="total_orders"/>
+                <field name="conversion_rate" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="commission_pending_cop" optional="show"/>
+                <field name="commission_approved_cop"/>
+                <field name="commission_paid_cop" optional="show"/>
+                <field name="state" widget="badge" decoration-warning="state == 'pending'"
+                       decoration-success="state == 'active'" decoration-danger="state == 'rejected'"/>
+                <button name="action_aprobar" type="object" string="Aprobar" icon="fa-check"
+                        groups="sales_team.group_sale_manager" invisible="state not in ('pending', 'paused')"/>
+                <button name="action_pausar" type="object" string="Pausar" icon="fa-pause"
+                        groups="sales_team.group_sale_manager" invisible="state != 'active'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_view_form" model="ir.ui.view">
+        <field name="name">suplein.embajador.form</field>
+        <field name="model">suplein.embajador</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_aprobar" type="object" string="Aprobar embajador" class="btn-primary"
+                            groups="sales_team.group_sale_manager" invisible="not id or state not in ('pending', 'paused')"/>
+                    <button name="action_pausar" type="object" string="Pausar"
+                            groups="sales_team.group_sale_manager" invisible="state != 'active'"
+                            confirm="Su enlace y su código dejarán de dar comisión. ¿Continuar?"/>
+                    <button name="action_rechazar" type="object" string="Rechazar"
+                            groups="sales_team.group_sale_manager" invisible="not id or state != 'pending'"/>
+                    <button name="action_reabrir" type="object" string="Volver a pendiente"
+                            groups="sales_team.group_sale_manager" invisible="state != 'rejected'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pending,active"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box" invisible="not id">
+                        <button name="action_ver_visitas" type="object" class="oe_stat_button" icon="fa-eye">
+                            <field name="total_visits" widget="statinfo"/>
+                        </button>
+                        <button name="action_ver_comisiones" type="object" class="oe_stat_button" icon="fa-shopping-cart">
+                            <field name="total_orders" widget="statinfo"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="partner_id"/>
+                        <h1><field name="partner_id" readonly="id" placeholder="Cliente"/></h1>
+                    </div>
+                    <group>
+                        <group string="Enlace y código">
+                            <field name="slug" placeholder="soyjessb"/>
+                            <field name="coupon_code" placeholder="SOYJESSB"/>
+                            <field name="display_name_public" placeholder="@soyjessb"/>
+                            <field name="commission_rate"/>
+                            <field name="discount_percent"/>
+                        </group>
+                        <group string="Resultados" invisible="not id">
+                            <field name="currency_id" invisible="1"/>
+                            <field name="conversion_rate"/>
+                            <field name="commission_pending_cop"/>
+                            <field name="commission_approved_cop"/>
+                            <field name="commission_paid_cop"/>
+                        </group>
+                        <group string="Contacto y redes">
+                            <field name="instagram_handle"/>
+                            <field name="tiktok_handle"/>
+                            <field name="city"/>
+                            <field name="whatsapp_phone" widget="phone"/>
+                        </group>
+                        <group string="Pago y aprobación">
+                            <field name="payout_method"/>
+                            <field name="payout_details" placeholder="Ej.: Nequi, a nombre de..."/>
+                            <field name="approved_at" invisible="not approved_at"/>
+                            <field name="approved_by" invisible="not approved_by"/>
+                            <field name="slug_changed_at" invisible="not slug_changed_at"/>
+                        </group>
+                    </group>
+                    <field name="notes" placeholder="Notas internas"/>
+                    <group string="Usuarios anteriores" invisible="not alias_ids">
+                        <field name="alias_ids" nolabel="1" colspan="2">
+                            <list>
+                                <field name="old_slug"/>
+                                <field name="old_coupon_code"/>
+                                <field name="expires_at"/>
+                            </list>
+                        </field>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_view_search" model="ir.ui.view">
+        <field name="name">suplein.embajador.search</field>
+        <field name="model">suplein.embajador</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="slug"/>
+                <field name="coupon_code"/>
+                <field name="instagram_handle"/>
+                <field name="city"/>
+                <filter name="filter_pending" string="Pendientes de aprobar" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_active" string="Activos" domain="[('state', '=', 'active')]"/>
+                <filter name="filter_paused" string="Pausados" domain="[('state', '=', 'paused')]"/>
+                <filter name="filter_rejected" string="Rechazados" domain="[('state', '=', 'rejected')]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_city" string="Ciudad" context="{'group_by': 'city'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_action" model="ir.actions.act_window">
+        <field name="name">Embajadores</field>
+        <field name="res_model">suplein.embajador</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no hay embajadores</p>
+            <p>Las solicitudes de la tienda llegan aquí como pendientes. También puedes crear uno a mano.</p>
+        </field>
+    </record>
+</odoo>

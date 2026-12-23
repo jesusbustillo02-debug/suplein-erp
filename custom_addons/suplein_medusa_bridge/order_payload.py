@@ -7,11 +7,15 @@
                "items": [{"sku": "PRO-WHE-5LB", "quantity": 1, "unit_price": 189000}],
                "shipping_total": 12000, "total": 201000,
                "coupon_code": "BIENVENIDO10", "payment_ref": "BOLD-...",
-               "payment_status": "captured"}}
+               "payment_status": "captured",
+               "ambassador_slug": "soyjessb", "ambassador_visitor_hash": "..."}}
 
 - `payment_status` (opcional): `"captured"` (defecto) crea y confirma la orden; `"pending"` la deja en
   cotización (borrador) marcada «Pendiente por confirmar pago». Para confirmarla, Medusa reenvía el
   mismo pedido con **otro** `event_id` y `"captured"` (o el equipo la confirma en Ventas).
+- `ambassador_slug` / `ambassador_visitor_hash` (opcionales): usuario y visitante guardados en la cookie
+  al entrar por `/e/<slug>`. El código de un embajador llega en `coupon_code` y manda sobre el enlace.
+  Un valor inválido se ignora: nunca rechaza un pedido pagado.
 - `unit_price` es el **precio final cobrado por unidad** (cupón ya aplicado, IVA incluido si aplica).
 - `total` debe coincidir con Σ(cantidad × precio) + envío (tolerancia de 1 COP por redondeo).
 - Los mensajes de error nunca incluyen datos personales.
@@ -19,6 +23,7 @@
 import math
 import re
 
+from .ambassador_payload import VISITOR_HASH_RE
 from .customer_payload import MEDUSA_CUSTOMER_ID_RE, normalizar_datos_cliente
 
 
@@ -57,6 +62,10 @@ def _texto_opcional(valor, campo, limite):
     if len(valor) > limite or not re.match(r"^[\w .:#/-]*$", valor):
         raise ValueError("%s inválido" % campo)
     return valor
+
+
+def _texto_o_vacio(valor, limite=64):
+    return valor if isinstance(valor, str) and len(valor) <= limite else ""
 
 
 def total_productos(pedido):
@@ -100,6 +109,8 @@ def normalizar_pedido(data):
     if estado_pago not in ESTADOS_PAGO:
         raise ValueError("order.payment_status inválido")
 
+    visitante = _texto_o_vacio(pedido.get("ambassador_visitor_hash"), 128)
+
     calculado = sum(l["quantity"] * l["unit_price"] for l in lineas) + envio - descuento
     if abs(calculado - total) > TOLERANCIA_COP:
         raise ValueError("order.total no coincide con las líneas, el envío y el descuento por puntos")
@@ -117,6 +128,8 @@ def normalizar_pedido(data):
         "points_discount_cop": descuento,
         "cart_id": cart_id or "",
         "payment_status": estado_pago,
+        "ambassador_slug": _texto_o_vacio(pedido.get("ambassador_slug")),
+        "ambassador_visitor_hash": visitante if VISITOR_HASH_RE.fullmatch(visitante) else "",
     }
 
 

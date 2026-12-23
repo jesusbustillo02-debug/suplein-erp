@@ -29,3 +29,7 @@ access_suplein_medusa_points_reservation_bridge,suplein.medusa.points.reservatio
 access_suplein_medusa_points_reservation_admin,suplein.medusa.points.reservation admin (auditoría),model_suplein_medusa_points_reservation,base.group_system,1,0,0,0
 access_suplein_medusa_points_reservation_sale_manager,suplein.medusa.points.reservation gerente ventas (lectura),model_suplein_medusa_points_reservation,sales_team.group_sale_manager,1,0,0,0
 access_suplein_medusa_points_lock_bridge,suplein.medusa.points.lock bridge (solo lectura; se escribe por SQL parametrizado),model_suplein_medusa_points_lock,group_medusa_bridge_integration,1,0,0,0
+access_suplein_medusa_bridge_embajador,suplein.embajador bridge (escribe solo enlazados con Medusa por regla),suplein_embajadores.model_suplein_embajador,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_embajador_alias,suplein.embajador.slug.alias bridge (alta al cambiar de usuario),suplein_embajadores.model_suplein_embajador_slug_alias,group_medusa_bridge_integration,1,0,1,0
+access_suplein_medusa_bridge_embajador_visita,suplein.embajador.visita bridge,suplein_embajadores.model_suplein_embajador_visita,group_medusa_bridge_integration,1,1,1,0
+access_suplein_medusa_bridge_embajador_comision,suplein.embajador.comision bridge (solo pedidos web por regla),suplein_embajadores.model_suplein_embajador_comision,group_medusa_bridge_integration,1,1,1,0

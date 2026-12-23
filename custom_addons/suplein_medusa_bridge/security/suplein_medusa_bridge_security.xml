@@ -54,6 +54,22 @@
         <field name="perm_read" eval="False"/>
     </record>
 
+    <!-- Embajadores: el puente lee todos (para atribuir por enlace o código), pero solo crea o modifica
+         los de clientes enlazados con Medusa, y solo ve comisiones de pedidos web. -->
+    <record id="rule_embajador_bridge_escritura_web" model="ir.rule">
+        <field name="name">Puente Medusa: escribe solo embajadores enlazados</field>
+        <field name="model_id" ref="suplein_embajadores.model_suplein_embajador"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('partner_id.medusa_customer_id', '!=', False)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+    <record id="rule_embajador_comision_bridge_solo_web" model="ir.rule">
+        <field name="name">Puente Medusa: solo comisiones de pedidos web</field>
+        <field name="model_id" ref="suplein_embajadores.model_suplein_embajador_comision"/>
+        <field name="groups" eval="[(4, ref('group_medusa_bridge_integration'))]"/>
+        <field name="domain_force">[('sale_order_id.medusa_order_id', '!=', False)]</field>
+    </record>
+
     <data noupdate="1">
         <!-- Usuario técnico no interactivo: sin contraseña ni correo (no puede iniciar sesión ni recibir
              invitaciones). El endpoint y el cron operan con with_user(este usuario), nunca con sudo. -->

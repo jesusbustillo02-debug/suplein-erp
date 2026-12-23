@@ -16,6 +16,7 @@ import psycopg2
 
 from odoo import api, fields, models
 
+from ..ambassador_payload import normalizar_solicitud
 from ..bridge_security import sanitize_error
 from ..customer_payload import normalizar_cliente
 from ..order_payload import normalizar_pedido
@@ -50,6 +51,7 @@ class SupleinMedusaEvento(models.Model):
         "ping": "_procesar_ping",
         "customer.upsert": "_procesar_customer_upsert",
         "order.created": "_procesar_order_created",
+        "ambassador.applied": "_procesar_ambassador_applied",
     }
 
     event_id = fields.Char(string="ID de evento", required=True, readonly=True)
@@ -163,6 +165,15 @@ class SupleinMedusaEvento(models.Model):
         """Crea o enlaza un contacto desde Medusa sin fusionar ni sobrescribir duplicados."""
         cliente = normalizar_cliente(data)
         partner, resultado = self.env["res.partner"]._medusa_upsert_cliente(cliente)
+        self.write({"partner_id": partner.id, "resultado": resultado})
+        return True
+
+    def _procesar_ambassador_applied(self, data=None):
+        """Postulación de embajador desde la tienda: enlaza o crea el contacto y deja la solicitud
+        pendiente de aprobar en Odoo."""
+        datos = normalizar_solicitud(data)
+        partner, _resultado = self.env["res.partner"]._medusa_upsert_cliente(datos["customer"])
+        resultado = self.env["suplein.embajador"]._suplein_medusa_postular(partner, datos["application"])[1]
         self.write({"partner_id": partner.id, "resultado": resultado})
         return True
 

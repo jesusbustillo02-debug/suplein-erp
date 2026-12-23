@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_suplein_embajadores" model="ir.ui.view">
+        <field name="name">sale.order.form.suplein.embajadores</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='sales_person']" position="inside">
+                <field name="suplein_ambassador_commission_state" invisible="1"
+                       groups="sales_team.group_sale_salesman"/>
+                <field name="suplein_ambassador_id" groups="sales_team.group_sale_salesman"
+                       options="{'no_create': True}"
+                       readonly="state == 'cancel' or suplein_ambassador_commission_state in ('approved', 'paid')"/>
+                <field name="suplein_ambassador_commission_id" groups="sales_team.group_sale_salesman"
+                       string="Comisión" invisible="not suplein_ambassador_commission_id"/>
+                <field name="suplein_ambassador_commission_state" groups="sales_team.group_sale_salesman"
+                       widget="badge" invisible="not suplein_ambassador_commission_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

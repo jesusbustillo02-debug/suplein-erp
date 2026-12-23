@@ -412,6 +412,38 @@ class SaleOrder(models.Model):
                   and self.state in ("draft", "sent") else self.state)
         return "Pedido ya registrado (%s, %s; reventa: %s); no se duplica" % (self.name, estado, reventa)
 
+    # ------------------------------------------------------------------
+    # Embajadores
+    # ------------------------------------------------------------------
+    def _suplein_medusa_atribuir_embajador(self, pedido):
+        """Atribuye el pedido por el código usado o, si no es de un embajador, por el enlace."""
+        self.ensure_one()
+        embajador, origen = self.env["suplein.embajador"]._suplein_resolver(
+            slug=pedido["ambassador_slug"], coupon_code=pedido["coupon_code"])
+        if not embajador:
+            return
+        self._suplein_embajador_atribuir(embajador, origen)
+        if self.suplein_ambassador_id:
+            self.env["suplein.embajador.visita"]._suplein_convertir(
+                embajador, pedido["ambassador_visitor_hash"], self)
+
+    def _suplein_embajador_entregado(self):
+        self.ensure_one()
+        return self.suplein_web_status == "entregado"
+
+    def _suplein_embajador_al_entregar(self):
+        """Tras un cambio de entrega: los pedidos web los procesa el usuario técnico; los manuales,
+        quien opera. Nunca bloquea la entrega. No envía nada a Medusa."""
+        con_embajador = self.filtered("suplein_ambassador_id")
+        web = con_embajador.filtered(lambda o: o._suplein_es_pedido_medusa())
+        Puente = self.env["suplein.medusa.customer.snapshot"]._entorno_puente("sale.order") if web else None
+        if Puente is not None:
+            con_embajador -= web
+            web = Puente.browse(web.ids)
+            web._suplein_embajador_sin_bloquear(web._suplein_embajador_aprobar_entregados)
+        if con_embajador:
+            con_embajador._suplein_embajador_sin_bloquear(con_embajador._suplein_embajador_aprobar_entregados)
+
     @api.model
     def _suplein_medusa_vendedor_web(self):
         """Vendedor de los pedidos web: el Administrador (`base.user_admin`). Solo lee `res.users`
@@ -476,6 +508,7 @@ class SaleOrder(models.Model):
                 "Domicilio cobrado en Medusa: %(envio)s COP (informativo; no hace parte del total de "
                 "esta venta). Total cobrado en la web: %(total)s COP.",
                 envio=formato_cop(pedido["shipping_total"]), total=formato_cop(pedido["total"])))
+        order._suplein_embajador_sin_bloquear(order._suplein_medusa_atribuir_embajador, pedido)
         if pedido["payment_status"] == PAGO_PENDIENTE:
             # Queda en cotización: sin entrega, sin puntos de compra ni Premium hasta el pago. El
             # canje (si lo hay) ya quedó aplicado a esta cotización: si el pago no llega, cancelarla

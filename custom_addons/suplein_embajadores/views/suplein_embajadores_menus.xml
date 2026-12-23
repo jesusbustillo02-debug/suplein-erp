@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="suplein_embajadores_menu_root" name="Embajadores" parent="sale.sale_menu_root"
+              groups="sales_team.group_sale_salesman" sequence="27"/>
+    <menuitem id="suplein_embajadores_menu_embajadores" name="Embajadores" parent="suplein_embajadores_menu_root"
+              action="suplein_embajador_action" sequence="10"/>
+    <menuitem id="suplein_embajadores_menu_comisiones" name="Comisiones" parent="suplein_embajadores_menu_root"
+              action="suplein_embajador_comision_action" sequence="20"/>
+    <menuitem id="suplein_embajadores_menu_liquidaciones" name="Liquidaciones / Pagos"
+              parent="suplein_embajadores_menu_root" action="suplein_embajador_liquidacion_action"
+              groups="sales_team.group_sale_manager" sequence="30"/>
+    <menuitem id="suplein_embajadores_menu_visitas" name="Visitas" parent="suplein_embajadores_menu_root"
+              action="suplein_embajador_visita_action" sequence="40"/>
+</odoo>

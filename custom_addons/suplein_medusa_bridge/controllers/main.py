@@ -24,6 +24,9 @@ from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import request
 
+from ..ambassador_payload import (
+    EVENT_TYPE_AMBASSADOR_APPLIED, normalizar_cambio_usuario, normalizar_resumen, normalizar_solicitud,
+    normalizar_visita)
 from ..bridge_security import ENV_WEBHOOK_SECRET, BridgeAuthError, get_secret, verify_request
 from ..customer_payload import EVENT_TYPE_CUSTOMER_UPSERT, normalizar_cliente
 from ..order_payload import EVENT_TYPE_ORDER_CREATED, normalizar_pedido
@@ -159,9 +162,10 @@ class SupleinMedusaBridgeController(http.Controller):
     # ------------------------------------------------------------------
     # Puntos en el checkout (Fase 6): consultas firmadas sin bandeja de entrada.
     # ------------------------------------------------------------------
-    def _atender_puntos(self, validar, metodo):
+    def _atender_directo(self, validar, metodo, modelo="suplein.medusa.points.reservation"):
         """Firma HMAC + validación + ejecución como usuario técnico. Sin evento: la cotización es de
-        solo lectura y reservar/liberar son idempotentes por `cart_id`."""
+        solo lectura y las demás operaciones son idempotentes (por `cart_id`, por visitante y día, o
+        por el usuario pedido)."""
         raw, error = self._leer_y_autenticar()
         if error:
             return error
@@ -173,11 +177,11 @@ class SupleinMedusaBridgeController(http.Controller):
         if not bridge_user:
             _logger.error("Puente Medusa: falta el usuario técnico %s.", BRIDGE_USER_XMLID)
             return _json(503, {"ok": False, "error": "unavailable"})
-        Reserva = request.env["suplein.medusa.points.reservation"].with_user(bridge_user)
-        Reserva = Reserva.with_context(allowed_company_ids=[Reserva.env.user.company_id.id])
+        Modelo = request.env[modelo].with_user(bridge_user)
+        Modelo = Modelo.with_context(allowed_company_ids=[Modelo.env.user.company_id.id])
         try:
             with request.env.cr.savepoint():
-                status, cuerpo = getattr(Reserva, metodo)(datos)
+                status, cuerpo = getattr(Modelo, metodo)(datos)
         except Exception as exc:  # noqa: BLE001 - respuesta genérica, detalle solo en el log interno
             if isinstance(exc, OperationalError):
                 raise  # conflictos de concurrencia: Odoo reintenta la petición completa
@@ -188,17 +192,40 @@ class SupleinMedusaBridgeController(http.Controller):
     @http.route("/suplein/medusa/v1/points/quote", type="http", auth="public", methods=["POST"],
                 csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_quote(self, **kwargs):
-        return self._atender_puntos(normalizar_cotizacion, "_api_cotizar")
+        return self._atender_directo(normalizar_cotizacion, "_api_cotizar")
 
     @http.route("/suplein/medusa/v1/points/reserve", type="http", auth="public", methods=["POST"],
                 csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_reserve(self, **kwargs):
-        return self._atender_puntos(normalizar_reserva, "_api_reservar")
+        return self._atender_directo(normalizar_reserva, "_api_reservar")
 
     @http.route("/suplein/medusa/v1/points/release", type="http", auth="public", methods=["POST"],
                 csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def points_release(self, **kwargs):
-        return self._atender_puntos(normalizar_liberacion, "_api_liberar")
+        return self._atender_directo(normalizar_liberacion, "_api_liberar")
+
+    # ------------------------------------------------------------------
+    # Embajadores
+    # ------------------------------------------------------------------
+    @http.route("/suplein/medusa/v1/ambassadors/apply", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def ambassadors_apply(self, **kwargs):
+        return self._atender(EVENT_TYPE_AMBASSADOR_APPLIED, normalizar_solicitud)
+
+    @http.route("/suplein/medusa/v1/ambassadors/visit", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def ambassadors_visit(self, **kwargs):
+        return self._atender_directo(normalizar_visita, "_api_registrar_visita", "suplein.embajador")
+
+    @http.route("/suplein/medusa/v1/ambassadors/username", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def ambassadors_username(self, **kwargs):
+        return self._atender_directo(normalizar_cambio_usuario, "_api_cambiar_usuario", "suplein.embajador")
+
+    @http.route("/suplein/medusa/v1/ambassadors/summary", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def ambassadors_summary(self, **kwargs):
+        return self._atender_directo(normalizar_resumen, "_api_resumen", "suplein.embajador")
 
     # ------------------------------------------------------------------
     # Promoción editada en Medusa Admin: Medusa -> Odoo, sin bucle hacia la cola de salida.

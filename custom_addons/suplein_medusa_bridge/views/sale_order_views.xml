@@ -31,6 +31,15 @@
                             <field name="suplein_web_transportadora"/>
                             <field name="suplein_web_numero_guia"/>
                         </group>
+                        <group string="Embajador" invisible="not suplein_ambassador_id"
+                               groups="sales_team.group_sale_salesman">
+                            <field name="suplein_ambassador_id" readonly="1"/>
+                            <field name="suplein_ambassador_commission_state" widget="badge"
+                                   decoration-warning="suplein_ambassador_commission_state == 'pending'"
+                                   decoration-info="suplein_ambassador_commission_state == 'approved'"
+                                   decoration-success="suplein_ambassador_commission_state == 'paid'"
+                                   decoration-danger="suplein_ambassador_commission_state == 'rejected'"/>
+                        </group>
                     </group>
                 </page>
             </xpath>

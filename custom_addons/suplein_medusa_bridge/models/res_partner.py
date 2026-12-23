@@ -9,7 +9,7 @@
 - Cualquier cambio de Premium, del enlace o del saldo de puntos de un contacto enlazado se encola
   hacia Medusa (`customer.state.updated`) como el usuario técnico; nunca bloquea la operación.
 - Enlace seguro (SEC-03): el teléfono nunca enlaza (no prueba identidad). Un contacto existente
-  con saldo de puntos, Premium o usuario (portal o interno) solo se enlaza por correo si Medusa
+  con saldo de puntos, Premium, usuario (portal o interno) o perfil de embajador solo se enlaza por correo si Medusa
   envía `email_verified: true`; si no, se crea un contacto web aparte y queda nota para revisión.
 - Alcance del puente (SEC-12): una `ir.rule` limita la escritura del usuario técnico a contactos
   de entidades comerciales enlazadas con Medusa. Enlazar un contacto existente ya validado es la
@@ -167,6 +167,9 @@ class ResPartner(models.Model):
             return "Premium"
         if (comercial | self).with_context(active_test=False).user_ids:
             return "usuario con acceso"
+        if self.env["suplein.embajador"].search_count([("partner_id", "in", (comercial | self).ids)], limit=1):
+            # Enlazarlo daría control sobre su usuario, su código y sus comisiones.
+            return "perfil de embajador"
         return ""
 
     @api.model

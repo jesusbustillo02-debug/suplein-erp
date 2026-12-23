@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_embajador_liquidacion_view_list" model="ir.ui.view">
+        <field name="name">suplein.embajador.liquidacion.list</field>
+        <field name="model">suplein.embajador.liquidacion</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="date"/>
+                <field name="ambassador_id"/>
+                <field name="payout_method"/>
+                <field name="reference" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="total_cop" sum="Total"/>
+                <field name="state" widget="badge" decoration-info="state == 'draft'"
+                       decoration-success="state == 'paid'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_liquidacion_view_form" model="ir.ui.view">
+        <field name="name">suplein.embajador.liquidacion.form</field>
+        <field name="model">suplein.embajador.liquidacion</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_confirmar_pago" type="object" string="Confirmar pago" class="btn-primary"
+                            invisible="state != 'draft'"
+                            confirm="Las comisiones quedarán pagadas y la liquidación ya no se podrá modificar. ¿Ya hiciste el pago o entregaste los productos?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="ambassador_id" readonly="state != 'draft'"/>
+                            <field name="payout_method" widget="radio" readonly="state != 'draft'"/>
+                            <field name="payout_details"/>
+                        </group>
+                        <group>
+                            <field name="date" readonly="state != 'draft'"/>
+                            <field name="reference" readonly="state != 'draft'"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="total_cop"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <field name="commission_ids" readonly="state != 'draft' or not ambassador_id">
+                        <list>
+                            <field name="sale_order_id"/>
+                            <field name="approved_at"/>
+                            <field name="currency_id" column_invisible="True"/>
+                            <field name="commissionable_base_cop"/>
+                            <field name="commission_rate"/>
+                            <field name="commission_amount_cop"/>
+                            <field name="state" widget="badge" decoration-info="state == 'approved'"
+                                   decoration-success="state == 'paid'" decoration-danger="state == 'rejected'"/>
+                        </list>
+                    </field>
+                    <field name="notes" placeholder="Notas"/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_liquidacion_view_search" model="ir.ui.view">
+        <field name="name">suplein.embajador.liquidacion.search</field>
+        <field name="model">suplein.embajador.liquidacion</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="ambassador_id"/>
+                <field name="reference"/>
+                <filter name="filter_draft" string="Borrador" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_paid" string="Pagadas" domain="[('state', '=', 'paid')]"/>
+                <separator/>
+                <filter name="filter_fecha" string="Fecha" date="date"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_ambassador" string="Embajador" context="{'group_by': 'ambassador_id'}"/>
+                    <filter name="group_method" string="Modalidad" context="{'group_by': 'payout_method'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="suplein_embajador_liquidacion_action" model="ir.actions.act_window">
+        <field name="name">Liquidaciones / Pagos</field>
+        <field name="res_model">suplein.embajador.liquidacion</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Aún no hay liquidaciones</p>
+            <p>Reúne las comisiones aprobadas de un embajador y registra cómo se le pagaron.</p>
+        </field>
+    </record>
+</odoo>
