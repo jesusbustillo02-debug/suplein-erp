@@ -11,7 +11,7 @@
                     <setting string="Perfil completo" help="Teléfono verificado, dirección y cumpleaños.">
                         <field name="suplein_mission_profile_points"/> puntos
                     </setting>
-                    <setting string="Canal de WhatsApp" help="El cliente escribe el código publicado en el canal.">
+                    <setting string="Canal de WhatsApp" help="Teléfono verificado y el código publicado en el canal.">
                         <div><field name="suplein_mission_wa_channel_points" class="oe_inline"/> puntos</div>
                         <div><label for="suplein_mission_wa_channel_code" string="Código" class="o_light_label me-2"/>
                             <field name="suplein_mission_wa_channel_code" class="oe_inline" required="1"/></div>
@@ -29,7 +29,7 @@
                              help="Para quien refiere, cuando su amigo recibe la primera compra. No aplica a embajadores activos.">
                         <field name="suplein_mission_referral_points"/> puntos
                     </setting>
-                    <setting string="Cumpleaños" help="Una vez al año, a clientes con cuenta web o alguna compra.">
+                    <setting string="Cumpleaños" help="Una vez al año, a clientes con alguna compra o con cuenta web y teléfono verificado.">
                         <field name="suplein_mission_birthday_points"/> puntos
                     </setting>
                 </block>

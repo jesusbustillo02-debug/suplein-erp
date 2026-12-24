@@ -458,7 +458,7 @@ class TestMisiones(CuentaHttp):
             "referral_stats": {"completed": 0, "pending": 0, "total_points_earned": 0}})
         self.assertEqual({k: (m["points"], m["status"], m["lock_reason"]) for k, m in misiones.items()}, {
             "profile_complete": (2000, "locked", "profile_incomplete"),
-            "wa_channel": (1000, "available", None),
+            "wa_channel": (1000, "locked", "phone_not_verified"),
             "ig_follow": (1000, "locked", "phone_not_verified"),
             "google_review": (1500, "locked", "delivered_order_required"),
             "referral": (5000, "available", None),
@@ -497,6 +497,10 @@ class TestMisiones(CuentaHttp):
         self.assertEqual(self._estado()["missions"]["profile_complete"]["status"], "claimed")
 
     def test_canal_de_whatsapp(self):
+        self.assertEqual(self._reclamar("wa_channel", secret_code="CANALSUPLEIN"),
+                         (400, {"ok": False, "error": "phone_not_verified"}), "Ni con el código correcto")
+        self.cliente.suplein_phone_verified = True
+        self.assertEqual(self._estado()["missions"]["wa_channel"]["status"], "available")
         for malo in ({}, {"secret_code": ""}, {"secret_code": "OTRO"}):
             self.assertEqual(self._reclamar("wa_channel", **malo),
                              (400, {"ok": False, "error": "invalid_channel_code"}))
@@ -526,6 +530,20 @@ class TestMisiones(CuentaHttp):
         self.assertTrue(self._estado()["has_delivered_order"])
         self.assertEqual(self._reclamar("google_review")[1]["points_balance"], antes + 1500)
         self.assertEqual(self._reclamar("google_review")[0], 409)
+
+    def test_estado_del_cumpleanos(self):
+        def motivo():
+            mision = self._estado()["missions"]["birthday"]
+            self.assertEqual(mision["status"], "locked")
+            return mision["lock_reason"]
+
+        self.cliente.suplein_birthday = "1990-05-20"
+        self.assertEqual(motivo(), "phone_not_verified")
+        self.cliente.suplein_phone_verified = True
+        self.assertEqual(motivo(), "credited_on_birthday")
+        self.cliente.suplein_phone_verified = False
+        self._orden(self.cliente)
+        self.assertEqual(motivo(), "credited_on_birthday", "Con una compra no hace falta verificar")
 
     def test_misiones_no_reclamables_y_desactivadas(self):
         for mision in ("referral", "birthday", "referral:1", "", "_api_reclamar"):
@@ -559,7 +577,7 @@ class TestMisiones(CuentaHttp):
         self.assertEqual(aplicar(codigo, "cus_NADIE")[0], 404)
 
     def test_codigo_de_embajador_no_es_referido(self):
-        partner = self._partner("Embajadora", "cus_TEST_E1", email="emb.cta@example.com")
+        partner = self._partner("Embajadora", "cus_TEST_E1", email="emb.cta@example.com", suplein_phone_verified=True)
         codigo = partner._suplein_asegurar_codigo_referido()
         embajador = self.env["suplein.embajador"].create({"partner_id": partner.id, "slug": "test-cta-emb"})
         embajador.action_aprobar()
@@ -696,13 +714,26 @@ class TestReferidosCumpleanosYAccesos(CuentaMixin, TransactionCase):
                              ("id", "not in", getattr(self, "cumplen", self.Partner).ids)]).suplein_birthday = False
         return self.Log._cron_cumpleanos(hoy)
 
+    def test_cumpleanos_exige_telefono_o_compra(self):
+        falsa = self._partner("Cuenta sin verificar", "cus_TEST_CU3", suplein_birthday="1990-03-10")
+        cliente = self._partner("Cuenta con compra", "cus_TEST_CU4", suplein_birthday="1990-03-10")
+        self._orden(cliente)
+        self.cumplen = falsa | cliente
+        self.assertEqual(self._cumpleanos(date(2027, 3, 10)), 1)
+        self.assertTrue(self._logs(cliente, "birthday"))
+        self.assertFalse(self._logs(falsa))
+        falsa.suplein_phone_verified = True
+        self.assertEqual(self._cumpleanos(date(2027, 3, 10)), 1)
+        self.assertEqual(falsa.suplein_puntos_saldo, 3000)
+
     def test_cumpleanos_una_vez_al_ano(self):
         mostrador = self._partner("Mostrador con compra", suplein_birthday="1985-03-10")
         self._orden(mostrador)
         base = mostrador.suplein_puntos_saldo
         sin_compras = self._partner("Solo contacto", suplein_birthday="1985-03-10")
-        otro_dia = self._partner("Otro día", "cus_TEST_CU2", suplein_birthday="1985-03-11")
-        self.referente.suplein_birthday = "1990-03-10"
+        otro_dia = self._partner("Otro día", "cus_TEST_CU2", suplein_birthday="1985-03-11",
+                                 suplein_phone_verified=True)
+        self.referente.write({"suplein_birthday": "1990-03-10", "suplein_phone_verified": True})
         self.cumplen = self.referente | mostrador | sin_compras | otro_dia
         self.assertEqual(self._cumpleanos(date(2027, 3, 10)), 2)
         self.assertEqual(self._cumpleanos(date(2027, 3, 10)), 0, "Segunda corrida del mismo día")
@@ -718,7 +749,7 @@ class TestReferidosCumpleanosYAccesos(CuentaMixin, TransactionCase):
         self.assertEqual(self.referente.suplein_puntos_saldo, 6000)
 
     def test_cumpleanos_29_de_febrero(self):
-        self.referente.suplein_birthday = "1992-02-29"
+        self.referente.write({"suplein_birthday": "1992-02-29", "suplein_phone_verified": True})
         self.cumplen = self.referente
         self.assertEqual(self._cumpleanos(date(2027, 2, 28)), 1)
         self.assertEqual(self._cumpleanos(date(2028, 2, 28)), 0, "Bisiesto: se espera al 29")

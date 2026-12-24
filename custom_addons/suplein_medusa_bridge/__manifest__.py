@@ -7,7 +7,7 @@
                "vida de Suplein Premium, ingesta de pedidos web, seguimiento de despachos y canje "
                "de puntos en el checkout, embajadores (enlaces, visitas y atribución), enlace por teléfono con OTP, "
                "historial de pedidos, misiones de puntos, referidos y cumpleaños",
-    "version": "18.0.1.13.0",
+    "version": "18.0.1.13.1",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",

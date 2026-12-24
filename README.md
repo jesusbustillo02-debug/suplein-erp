@@ -499,7 +499,7 @@ Versión `18.0.1.7.0`, tras la primera prueba real contra Medusa v2. Agrega una 
 
 #### Fase 2A: cuenta del cliente (teléfono con OTP, historial, misiones, referidos y cumpleaños)
 
-Versión `18.0.1.13.0`. No modifica pedidos, `stock.quant` ni movimientos de puntos existentes: cada premio es un movimiento nuevo de tipo `ajuste`.
+Versión `18.0.1.13.1`. No modifica pedidos, `stock.quant` ni movimientos de puntos existentes: cada premio es un movimiento nuevo de tipo `ajuste`.
 
 - **Endpoints** (`POST` bajo `/suplein/medusa/v1/`, misma firma HMAC, ventana ±5 min y límite de cuerpo). Medusa siempre debe enviar el id del cliente **autenticado**. Cuerpo inválido → `400`.
   - `customers/phone-lookup` — `{"phone", "medusa_customer_id"}` → `200 {"ok", "status", "requires_otp"}` con `status` `not_found`, `already_linked_self` (añade `phone_verified`), `match_unlinked` (`requires_otp: true`), `conflict_linked_other` o `ambiguous`. `400 invalid_phone` si no es un celular colombiano. Nunca devuelve datos del contacto encontrado.
@@ -515,14 +515,14 @@ Versión `18.0.1.13.0`. No modifica pedidos, `stock.quant` ni movimientos de pun
   | Misión | Puntos iniciales | Condición |
   |---|---|---|
   | `profile_complete` | 2.000 | Teléfono verificado, dirección y cumpleaños |
-  | `wa_channel` | 1.000 | Código secreto del canal |
+  | `wa_channel` | 1.000 | Teléfono verificado y código secreto del canal |
   | `ig_follow` | 1.000 | Teléfono verificado |
   | `google_review` | 1.500 | Al menos un pedido entregado |
   | `referral` | 5.000 | Automática: se entrega la primera compra del amigo |
   | `birthday` | 3.000 | Automática: cron diario, 8:00 a. m. de Colombia |
 
 - **Referidos**: no hay premio si el referente es embajador activo, si el pedido es de un embajador o si ambos comparten contacto, correo o celular. Cancelar después el pedido del amigo no retira los puntos.
-- **Cumpleaños**: una vez al año, a contactos enlazados con Medusa o con compras. Quien nació el 29 de febrero lo recibe el 28 en años no bisiestos.
+- **Cumpleaños**: una vez al año, a clientes con alguna compra confirmada o con cuenta web y teléfono verificado (si falta, `missions/status` responde `phone_not_verified`). Quien nació el 29 de febrero lo recibe el 28 en años no bisiestos.
 - **Ventas migradas** de Odoo Online (bloqueadas, sin despacho y con su referencia original) cuentan como entregadas en el historial y en `google_review`.
 
 ```powershell

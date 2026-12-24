@@ -160,11 +160,17 @@ class SupleinPuntosMisionLog(models.Model):
             return "mission_disabled"
         if mission_id == "profile_complete" and self._suplein_perfil_faltante(partner):
             return "profile_incomplete"
-        if mission_id == "ig_follow" and not partner.suplein_phone_verified:
+        # Un celular verificado pertenece a una sola cuenta web: frena las cuentas falsas.
+        if mission_id in ("wa_channel", "ig_follow") and not partner.suplein_phone_verified:
             return "phone_not_verified"
         if mission_id == "google_review" and not partner._suplein_tiene_entrega():
             return "delivered_order_required"
         return ""
+
+    @api.model
+    def _suplein_recibe_cumpleanos(self, partner):
+        """Clientes con alguna compra confirmada, o cuentas web con el teléfono verificado."""
+        return bool(partner.medusa_customer_id and partner.suplein_phone_verified) or partner._suplein_tiene_compras()
 
     @api.model
     def _suplein_evaluar_perfil(self, partner):
@@ -232,10 +238,12 @@ class SupleinPuntosMisionLog(models.Model):
                 estado = "claimed"
             elif not self._suplein_puntos_mision(mission_id):
                 estado, motivo = "locked", "mission_disabled"
+            elif not partner.suplein_birthday:
+                estado, motivo = "locked", "birthday_required"
             else:
                 # Se acredita solo el día del cumpleaños: nunca se reclama.
-                estado, motivo = "locked", ("credited_on_birthday" if partner.suplein_birthday
-                                            else "birthday_required")
+                estado, motivo = "locked", ("credited_on_birthday" if self._suplein_recibe_cumpleanos(partner)
+                                            else "phone_not_verified")
         elif self._suplein_acreditada(partner, mission_id):
             estado = "claimed"
         else:
@@ -329,6 +337,7 @@ class SupleinPuntosMisionLog(models.Model):
     def _cron_cumpleanos(self, hoy=None):
         """Cron diario (fecha de Colombia). Idempotente: una fila `birthday:<año>` por cliente.
 
+        Una cuenta web sin compras necesita el teléfono verificado.
         Quien nació el 29 de febrero lo recibe el 28 en años no bisiestos."""
         Log = self.env["suplein.medusa.customer.snapshot"]._entorno_puente(self._name)
         if Log is None:
@@ -345,7 +354,7 @@ class SupleinPuntosMisionLog(models.Model):
         for partner in cumplen:
             try:
                 with self.env.cr.savepoint():
-                    if partner.medusa_customer_id or partner._suplein_tiene_compras():
+                    if Log._suplein_recibe_cumpleanos(partner):
                         acreditados += len(Log._suplein_acreditar(partner, "birthday", "birthday:%s" % hoy.year))
             except Exception as exc:  # noqa: BLE001 - un cliente no puede dejar sin regalo a los demás
                 _logger.error("Misiones: cumpleaños del contacto id=%s sin acreditar (%s).",
