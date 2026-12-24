@@ -50,6 +50,7 @@ class StockPicking(models.Model):
         if any(campo in vals for campo in CAMPOS_DESPACHO):
             self.sale_id._suplein_medusa_sincronizar_estado()
             self.sale_id._suplein_embajador_al_entregar()
+            self.sale_id._suplein_referidos_al_entregar()
         return res
 
     def action_suplein_marcar_entregado(self):

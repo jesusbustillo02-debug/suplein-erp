@@ -13,3 +13,7 @@ from . import suplein_medusa_customer_snapshot
 from . import sale_order
 from . import suplein_puntos_movimiento
 from . import suplein_medusa_points_reservation
+from . import sale_order_cliente
+from . import res_partner_cuenta
+from . import suplein_puntos_mision_log
+from . import res_config_settings

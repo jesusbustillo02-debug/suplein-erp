@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_suplein_misiones" model="ir.ui.view">
+        <field name="name">res.config.settings.form.suplein.misiones</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='sale_management']" position="inside">
+                <block title="Puntos SUPLEIN: misiones y referidos" name="suplein_misiones"
+                       help="Puntos que se acreditan una sola vez por cliente. 0 desactiva la misión. Los cambios solo afectan premios nuevos.">
+                    <setting string="Perfil completo" help="Teléfono verificado, dirección y cumpleaños.">
+                        <field name="suplein_mission_profile_points"/> puntos
+                    </setting>
+                    <setting string="Canal de WhatsApp" help="El cliente escribe el código publicado en el canal.">
+                        <div><field name="suplein_mission_wa_channel_points" class="oe_inline"/> puntos</div>
+                        <div><label for="suplein_mission_wa_channel_code" string="Código" class="o_light_label me-2"/>
+                            <field name="suplein_mission_wa_channel_code" class="oe_inline" required="1"/></div>
+                        <field name="suplein_mission_wa_channel_url" required="1"/>
+                    </setting>
+                    <setting string="Instagram" help="Exige teléfono verificado.">
+                        <div><field name="suplein_mission_ig_follow_points" class="oe_inline"/> puntos</div>
+                        <field name="suplein_mission_ig_url" required="1"/>
+                    </setting>
+                    <setting string="Reseña en Google" help="Exige al menos un pedido entregado.">
+                        <div><field name="suplein_mission_google_review_points" class="oe_inline"/> puntos</div>
+                        <field name="suplein_mission_google_review_url" required="1"/>
+                    </setting>
+                    <setting string="Amigo referido"
+                             help="Para quien refiere, cuando su amigo recibe la primera compra. No aplica a embajadores activos.">
+                        <field name="suplein_mission_referral_points"/> puntos
+                    </setting>
+                    <setting string="Cumpleaños" help="Una vez al año, a clientes con cuenta web o alguna compra.">
+                        <field name="suplein_mission_birthday_points"/> puntos
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

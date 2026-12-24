@@ -8,9 +8,9 @@
   `desde <= hoy <= hasta`. Sin fechas, el flag conserva su valor manual (compatibilidad).
 - Cualquier cambio de Premium, del enlace o del saldo de puntos de un contacto enlazado se encola
   hacia Medusa (`customer.state.updated`) como el usuario técnico; nunca bloquea la operación.
-- Enlace seguro (SEC-03): el teléfono nunca enlaza (no prueba identidad). Un contacto existente
-  con saldo de puntos, Premium, usuario (portal o interno) o perfil de embajador solo se enlaza por correo si Medusa
-  envía `email_verified: true`; si no, se crea un contacto web aparte y queda nota para revisión.
+- Enlace seguro (SEC-03): aquí el teléfono nunca enlaza (sin OTP no prueba identidad; con OTP, ver
+  `res_partner_cuenta.py`). Un contacto existente con saldo de puntos, Premium, usuario (portal o
+  interno), perfil de embajador o historial de pedidos solo se enlaza por correo si Medusa envía `email_verified: true`; si no, se crea un contacto web aparte y queda nota para revisión.
 - Alcance del puente (SEC-12): una `ir.rule` limita la escritura del usuario técnico a contactos
   de entidades comerciales enlazadas con Medusa. Enlazar un contacto existente ya validado es la
   única escritura fuera de ese alcance (sudo acotado en `_medusa_enlazar`).
@@ -26,6 +26,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.sql import index_exists
 
 from ..customer_payload import MEDUSA_CUSTOMER_ID_RE
+from .sale_order_cliente import ESTADOS_HISTORIAL
 from .suplein_medusa_evento import RevisionManual
 
 _logger = logging.getLogger(__name__)
@@ -87,9 +88,13 @@ class ResPartner(models.Model):
     # ------------------------------------------------------------------
     # Escrituras
     # ------------------------------------------------------------------
+    @api.model
+    def _suplein_es_operador_puente(self):
+        return self.env.su or self.env.user.has_group("base.group_system") \
+            or self.env.user.has_group(BRIDGE_GROUP_XMLID)
+
     def _suplein_check_enlace_medusa(self):
-        if self.env.su or self.env.user.has_group("base.group_system") \
-                or self.env.user.has_group(BRIDGE_GROUP_XMLID):
+        if self._suplein_es_operador_puente():
             return
         raise AccessError(_("Solo el puente con Medusa o un administrador puede enlazar contactos con Medusa."))
 
@@ -170,6 +175,9 @@ class ResPartner(models.Model):
         if self.env["suplein.embajador"].search_count([("partner_id", "in", (comercial | self).ids)], limit=1):
             # Enlazarlo daría control sobre su usuario, su código y sus comisiones.
             return "perfil de embajador"
+        if self.env["sale.order"]._suplein_ordenes_cliente(comercial, ESTADOS_HISTORIAL, limit=1):
+            # Enlazarlo mostraría sus compras en `customers/orders-history` (Fase 2A).
+            return "historial de pedidos"
         return ""
 
     @api.model
@@ -183,6 +191,8 @@ class ResPartner(models.Model):
         }
         if "customer_rank" in self._fields:
             vals["customer_rank"] = 1
+        if cliente.get("birthday"):
+            vals["suplein_birthday"] = cliente["birthday"]
         vals.update(self._medusa_vals_direccion(cliente["address"]))
         return self.create(vals)
 
@@ -241,6 +251,8 @@ class ResPartner(models.Model):
             vals["email"] = cliente["email"]
         if cliente["phone"] and not self.phone and not self.mobile:
             vals["phone"] = cliente["phone"]
+        if cliente.get("birthday") and not self.suplein_birthday:
+            vals["suplein_birthday"] = cliente["birthday"]
         if cliente["address"] and not self.street and not self.city:
             vals.update(self._medusa_vals_direccion(cliente["address"]))
         self.sudo().write(vals)
@@ -269,6 +281,8 @@ class ResPartner(models.Model):
                     and enlazado.with_context(active_test=False).user_ids:
                 # El correo de un contacto con usuario es su vía de recuperación de contraseña.
                 vals.pop("email")
+            if cliente.get("birthday") and cliente["birthday"] != enlazado.suplein_birthday:
+                vals["suplein_birthday"] = cliente["birthday"]
             if cliente["address"]:
                 vals.update(self._medusa_vals_direccion(cliente["address"]))
             if vals:

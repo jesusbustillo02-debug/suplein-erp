@@ -69,4 +69,16 @@
         <field name="interval_type">days</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- Regalo de cumpleaños: 13:00 UTC = 8:00 a. m. en Colombia. Una vez al año por cliente. -->
+    <record id="ir_cron_suplein_cumpleanos" model="ir.cron">
+        <field name="name">SUPLEIN: puntos de cumpleaños (diario, 8:00 a. m. Colombia)</field>
+        <field name="model_id" ref="model_suplein_puntos_mision_log"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_cumpleanos()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 13:00:00')"/>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>

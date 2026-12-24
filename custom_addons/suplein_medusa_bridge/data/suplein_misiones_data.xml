@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Valores iniciales de las misiones. noupdate: lo que se cambie en Ajustes no se pisa al actualizar. -->
+<odoo noupdate="1">
+    <record id="param_mission_profile_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.profile_points</field>
+        <field name="value">2000</field>
+    </record>
+    <record id="param_mission_wa_channel_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.wa_channel_points</field>
+        <field name="value">1000</field>
+    </record>
+    <record id="param_mission_wa_channel_url" model="ir.config_parameter">
+        <field name="key">suplein.mission.wa_channel_url</field>
+        <field name="value">https://whatsapp.com/channel/0029Vb6w6292phHN7U3HZ81G</field>
+    </record>
+    <record id="param_mission_wa_channel_code" model="ir.config_parameter">
+        <field name="key">suplein.mission.wa_channel_code</field>
+        <field name="value">CANALSUPLEIN</field>
+    </record>
+    <record id="param_mission_ig_follow_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.ig_follow_points</field>
+        <field name="value">1000</field>
+    </record>
+    <record id="param_mission_ig_url" model="ir.config_parameter">
+        <field name="key">suplein.mission.ig_url</field>
+        <field name="value">https://www.instagram.com/suplein.co/</field>
+    </record>
+    <record id="param_mission_google_review_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.google_review_points</field>
+        <field name="value">1500</field>
+    </record>
+    <record id="param_mission_google_review_url" model="ir.config_parameter">
+        <field name="key">suplein.mission.google_review_url</field>
+        <field name="value">https://g.page/r/CaoW8AIPLj41EBM/review</field>
+    </record>
+    <record id="param_mission_referral_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.referral_points</field>
+        <field name="value">5000</field>
+    </record>
+    <record id="param_mission_birthday_points" model="ir.config_parameter">
+        <field name="key">suplein.mission.birthday_points</field>
+        <field name="value">3000</field>
+    </record>
+</odoo>

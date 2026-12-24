@@ -7,7 +7,7 @@ ningún acceso a los modelos del puente; todo se escribe como el usuario técnic
 (`with_user`, sin sudo). `csrf=False` porque es un webhook firmado. Las respuestas son genéricas:
 nunca exponen secretos, motivos internos, datos personales ni tracebacks.
 
-Códigos: 200 procesado/duplicado · 400 JSON o payload inválido · 401 firma · 409 requiere revisión
+Códigos: 200 procesado/duplicado · 400 JSON o payload inválido · 401 firma · 403 falta OTP · 409 requiere revisión
 manual (p. ej. posible contacto duplicado; Medusa puede reintentar más tarde) · 413 · 500 error
 (reintentar) · 503 puente sin configurar.
 """
@@ -24,6 +24,9 @@ from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import request
 
+from ..account_payload import (
+    normalizar_cuenta, normalizar_enlace_telefono, normalizar_historial, normalizar_reclamo, normalizar_referido,
+    normalizar_telefono)
 from ..ambassador_payload import (
     EVENT_TYPE_AMBASSADOR_APPLIED, normalizar_cambio_usuario, normalizar_resumen, normalizar_solicitud,
     normalizar_visita)
@@ -226,6 +229,39 @@ class SupleinMedusaBridgeController(http.Controller):
                 csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
     def ambassadors_summary(self, **kwargs):
         return self._atender_directo(normalizar_resumen, "_api_resumen", "suplein.embajador")
+
+    # ------------------------------------------------------------------
+    # Cuenta del cliente: teléfono con OTP, historial, misiones y referidos (Fase 2A)
+    # ------------------------------------------------------------------
+    @http.route("/suplein/medusa/v1/customers/phone-lookup", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def customers_phone_lookup(self, **kwargs):
+        return self._atender_directo(normalizar_telefono, "_api_telefono_consultar", "res.partner")
+
+    @http.route("/suplein/medusa/v1/customers/phone-link", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def customers_phone_link(self, **kwargs):
+        return self._atender_directo(normalizar_enlace_telefono, "_api_telefono_enlazar", "res.partner")
+
+    @http.route("/suplein/medusa/v1/customers/orders-history", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def customers_orders_history(self, **kwargs):
+        return self._atender_directo(normalizar_historial, "_api_historial", "res.partner")
+
+    @http.route("/suplein/medusa/v1/customers/referral/apply", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def customers_referral_apply(self, **kwargs):
+        return self._atender_directo(normalizar_referido, "_api_aplicar_referido", "suplein.puntos.mision.log")
+
+    @http.route("/suplein/medusa/v1/missions/status", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def missions_status(self, **kwargs):
+        return self._atender_directo(normalizar_cuenta, "_api_misiones", "suplein.puntos.mision.log")
+
+    @http.route("/suplein/medusa/v1/missions/claim", type="http", auth="public", methods=["POST"],
+                csrf=False, save_session=False, max_content_length=MAX_LECTURA_BYTES)
+    def missions_claim(self, **kwargs):
+        return self._atender_directo(normalizar_reclamo, "_api_reclamar", "suplein.puntos.mision.log")
 
     # ------------------------------------------------------------------
     # Promoción editada en Medusa Admin: Medusa -> Odoo, sin bucle hacia la cola de salida.

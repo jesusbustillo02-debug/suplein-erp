@@ -15,6 +15,13 @@
                 <field name="suplein_premium_hasta" invisible="not suplein_premium_hasta"/>
                 <field name="medusa_customer_id" invisible="not medusa_customer_id"/>
             </xpath>
+            <xpath expr="//field[@name='suplein_puntos_saldo']" position="after">
+                <field name="suplein_birthday"/>
+                <field name="suplein_phone_verified"/>
+                <field name="suplein_phone_verified_at" invisible="not suplein_phone_verified_at"/>
+                <field name="suplein_referral_code" invisible="not suplein_referral_code"/>
+                <field name="suplein_referred_by_id" invisible="not suplein_referred_by_id"/>
+            </xpath>
         </field>
     </record>
 

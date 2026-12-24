@@ -34,3 +34,6 @@ access_suplein_medusa_bridge_embajador_alias,suplein.embajador.slug.alias bridge
 access_suplein_medusa_bridge_embajador_visita,suplein.embajador.visita bridge,suplein_embajadores.model_suplein_embajador_visita,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_embajador_comision,suplein.embajador.comision bridge (solo pedidos web por regla),suplein_embajadores.model_suplein_embajador_comision,group_medusa_bridge_integration,1,1,1,0
 access_suplein_medusa_bridge_embajador_mes,suplein.embajador.mes bridge (solo lectura; enlazados por regla),suplein_embajadores.model_suplein_embajador_mes,group_medusa_bridge_integration,1,0,0,0
+access_suplein_puntos_mision_log_bridge,suplein.puntos.mision.log bridge (lee y registra; nunca edita ni borra),model_suplein_puntos_mision_log,group_medusa_bridge_integration,1,0,1,0
+access_suplein_puntos_mision_log_sale_manager,suplein.puntos.mision.log gerente ventas (lectura),model_suplein_puntos_mision_log,sales_team.group_sale_manager,1,0,0,0
+access_suplein_puntos_mision_log_admin,suplein.puntos.mision.log admin (auditoría),model_suplein_puntos_mision_log,base.group_system,1,0,0,0

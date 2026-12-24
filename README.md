@@ -308,7 +308,7 @@ Fuente única de verdad del programa de embajadores: solicitudes, aprobación, e
   - El canje exige el puntaje mínimo y pide qué suplemento se entregó; hay uno por mes. Solo **registra** la entrega: no mueve inventario ni comisiones.
 - **Forma de pago** por defecto de los embajadores nuevos: canje en suplementos. Su liquidación no exige comprobante; si se paga por transferencia, cámbiala en la ficha.
 
-### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 7)
+### `suplein_medusa_bridge` — SUPLEIN Puente Medusa v2 (Fases 1 a 7 y 2A)
 
 Integración con `suplein-platform` (Medusa v2), según las decisiones de la Fase 0 (`CLAUDE.md`, sección 3.1). La **Fase 1** deja listos la autenticación, la bandeja de entrada y la cola de salida; la **Fase 2** agrega SKU único, publicación web y la sincronización incremental de stock y precio base; la **Fase 3** agrega el alta y enlace de clientes desde Medusa, el ciclo de vida de Suplein Premium y la publicación del estado Premium y del saldo de puntos; la **Fase 4** recibe los pedidos web y los crea y confirma en Odoo, sin que los pedidos manuales salgan jamás hacia Medusa; la **Fase 5** agrega transportadora, guía, confirmación de entrega y el estado de seguimiento web; la **Fase 6** agrega la cotización, la reserva por carrito y el canje estricto de puntos en el checkout. Nunca modifica `sale.order` / `sale.order.line` históricos, `stock.quant` ni el libro `suplein.puntos.movimiento`.
 
@@ -352,11 +352,11 @@ Versión `18.0.1.3.0`; ahora depende también de `sale` y `suplein_puntos`. No e
   - `suplein_premium_desde` / `suplein_premium_hasta`: vigencia inclusiva de la membresía, gestionada en la entidad comercial y replicada a sus contactos (como `suplein_es_premium`).
 - **`suplein_es_premium` alineado con la vigencia**: si el contacto tiene fechas, el nivel es `desde <= hoy <= hasta` con **hoy en hora de Colombia** (`America/Bogota`) y se recalcula al escribir las fechas y en el cron diario; el interruptor queda de solo lectura en la ficha. Sin fechas conserva su valor manual, así que `suplein_puntos` y sus tests siguen igual. El multiplicador de puntos sigue leyendo `suplein_es_premium` al registrar cada compra.
 - **Endpoint `POST /suplein/medusa/v1/customers/upsert`**: misma firma HMAC-SHA256 con ventana ±5 min, cuerpo máx. 64 KB e idempotencia por `event_id` en `suplein.medusa.evento` (el cuerpo no se guarda, solo su SHA-256). Cuerpo:
-  `{"event_id": "...", "event_type": "customer.upsert", "customer": {"id": "cus_...", "email", "first_name", "last_name", "phone", "address": {"address_1", "address_2", "city", "province", "postal_code", "country_code"}}}`.
+  `{"event_id": "...", "event_type": "customer.upsert", "customer": {"id": "cus_...", "email", "first_name", "last_name", "phone", "birthday", "address": {"address_1", "address_2", "city", "province", "postal_code", "country_code"}}}` (`birthday` es opcional, `AAAA-MM-DD`).
   Emparejamiento estricto, **sin fusionar contactos**:
   1. Por `medusa_customer_id` → actualiza nombre, correo, teléfono y dirección enviados (lo no enviado no se borra). Si el contacto enlazado está archivado → revisión.
-  2. Por correo normalizado (`email_normalized`: minúsculas, sin espacios) → enlaza y **solo completa campos vacíos**. Excepción (SEC-03): si el contacto tiene **saldo de puntos, Premium o un usuario** (portal o interno), solo se enlaza cuando Medusa envía `"email_verified": true`; si no, se crea un contacto web aparte, con nota en su chatter y el resultado del evento (`Contacto nuevo creado (revisión: … contacto id N, protegido por …)`) para enlazarlo a mano tras verificar la identidad. Así nadie toma el saldo de un cliente de mostrador registrándose con su correo.
-  3. **El teléfono nunca enlaza** (no prueba identidad): solo se guarda en el contacto nuevo.
+  2. Por correo normalizado (`email_normalized`: minúsculas, sin espacios) → enlaza y **solo completa campos vacíos**. Excepción (SEC-03): si el contacto tiene **saldo de puntos, Premium, un usuario (portal o interno), perfil de embajador o historial de pedidos**, solo se enlaza cuando Medusa envía `"email_verified": true`; si no, se crea un contacto web aparte, con nota en su chatter y el resultado del evento (`Contacto nuevo creado (revisión: … contacto id N, protegido por …)`) para enlazarlo a mano tras verificar la identidad. Así nadie toma el saldo de un cliente de mostrador registrándose con su correo.
+  3. **Aquí el teléfono nunca enlaza** (sin OTP no prueba identidad; con OTP, ver Fase 2A): solo se guarda en el contacto nuevo.
   4. Sin coincidencias → crea el contacto (nombre, correo, teléfono, dirección; país por código ISO y departamento por nombre o código, sin tildes).
   `email_verified` es opcional (el contrato actual de Medusa no lo envía: equivale a `false`); si llega, debe ser booleano. En un contacto ya enlazado que tenga usuario, el correo solo se actualiza con `email_verified: true` (es su vía de recuperación de contraseña).
   Las coincidencias se agrupan por entidad comercial. **Varias entidades distintas** o un contacto ya enlazado a **otro** cliente de Medusa → el evento queda en estado **Requiere revisión** y responde `409 {"status": "revision"}`: no crea, no enlaza, no fusiona ni sobrescribe. El resumen solo dice el motivo y los ids internos de los contactos, nunca correo, teléfono ni nombre. Tras la revisión manual, el reintento de Medusa con el mismo `event_id` se vuelve a procesar. Respuestas: `200` procesado/duplicado, `400` payload inválido (nada se registra), `401`, `409`, `413`, `500` (reintentar), `503`.
@@ -496,6 +496,34 @@ Versión `18.0.1.7.0`, tras la primera prueba real contra Medusa v2. Agrega una 
     Solo si `state` es `active` añade `"monthly_score": {"period", "period_label", "score_percent", "threshold_percent", "eligible_for_redemption", "redemption_state" (`none`/`redeemed`), "ondemand_requested", "criteria": {"stories", "collabs", "visits": {"current", "target", "points", "max_points"}, "orders": {"current", "pending", "points_per_order", "points", "base_weight"}, "ondemand": {"required", "current", "target", "points", "max_points"}}}` con el mes en curso (hora de Colombia). `points` va con 2 decimales y `score_percent` con 1. Consultarlo nunca crea registros.
 - **Atribución en `orders/create`**: campos opcionales `order.ambassador_slug` y `order.ambassador_visitor_hash` (los de la cookie). Si `coupon_code` es de un embajador activo, manda sobre el enlace. Un valor inválido o desconocido se ignora: **nunca** rechaza un pedido pagado. La comisión existe desde que llega el pedido, también si está pendiente de pago.
 - **Permisos del usuario técnico**: lee todos los embajadores, solo escribe los enlazados con Medusa, solo lee su constancia mensual y solo ve comisiones de pedidos web (`ir.rule`); sin acceso a liquidaciones ni a datos de pago.
+
+#### Fase 2A: cuenta del cliente (teléfono con OTP, historial, misiones, referidos y cumpleaños)
+
+Versión `18.0.1.13.0`. No modifica pedidos, `stock.quant` ni movimientos de puntos existentes: cada premio es un movimiento nuevo de tipo `ajuste`.
+
+- **Endpoints** (`POST` bajo `/suplein/medusa/v1/`, misma firma HMAC, ventana ±5 min y límite de cuerpo). Medusa siempre debe enviar el id del cliente **autenticado**. Cuerpo inválido → `400`.
+  - `customers/phone-lookup` — `{"phone", "medusa_customer_id"}` → `200 {"ok", "status", "requires_otp"}` con `status` `not_found`, `already_linked_self` (añade `phone_verified`), `match_unlinked` (`requires_otp: true`), `conflict_linked_other` o `ambiguous`. `400 invalid_phone` si no es un celular colombiano. Nunca devuelve datos del contacto encontrado.
+  - `customers/phone-link` — `{"medusa_customer_id", "phone", "otp_verified", "email"?, "name"?}`. Enlaza la cuenta web al contacto histórico con ese celular y devuelve `linked`, `merged_from_provisional`, `phone_verified`, `points_balance`, `is_premium`, `premium_until` y `profile`. Errores: `403 otp_required`, `409 phone_already_linked | phone_ambiguous | manual_review_required`.
+  - `customers/orders-history` — `{"medusa_customer_id", "limit"?}` (20 por defecto, máx. 50): pedidos web y ventas manuales confirmados o cancelados, sin costos, márgenes ni notas. Solo lectura: los pedidos manuales siguen sin salir por la cola.
+  - `missions/status` — `{"medusa_customer_id"}`: saldo, código de referido y estado de cada misión (`available`, `claimed`, `locked` con `lock_reason`, `disabled_for_ambassador`).
+  - `missions/claim` — `{"medusa_customer_id", "mission_id", "secret_code"?}`. Errores: `409 already_claimed`; `400 invalid_mission | mission_disabled | profile_incomplete | phone_not_verified | delivered_order_required | invalid_channel_code`.
+  - `customers/referral/apply` — `{"medusa_customer_id", "referral_code"}`. Errores: `404 referral_code_not_found`; `400 ambassador_code_not_referral | self_referral_not_allowed`; `409 already_referred | has_confirmed_orders`.
+- **Enlace por teléfono**: si la cuenta web es *provisional* (sin pedidos, puntos, Premium, embajador ni usuario), se archiva con una nota y el contacto histórico recibe el id de Medusa más el correo, la dirección, el cumpleaños y los referidos que le falten. Si ya tiene algo de eso, no se fusiona: queda un evento *Requiere revisión* (`customer.phone_link`) solo con ids internos.
+- **Teléfono verificado** se pierde al cambiar el celular del contacto. La verificación, el código y el referente solo los escriben el puente o un administrador.
+- **Misiones** (`suplein.puntos.mision.log`, menú Puntos): `UNIQUE(partner_id, mission_key)` impide cobrar dos veces; las filas no se editan. Puntos, enlaces y código del canal se cambian en Ajustes → Ventas (`suplein.mission.*`); una misión en 0 puntos queda desactivada.
+
+  | Misión | Puntos iniciales | Condición |
+  |---|---|---|
+  | `profile_complete` | 2.000 | Teléfono verificado, dirección y cumpleaños |
+  | `wa_channel` | 1.000 | Código secreto del canal |
+  | `ig_follow` | 1.000 | Teléfono verificado |
+  | `google_review` | 1.500 | Al menos un pedido entregado |
+  | `referral` | 5.000 | Automática: se entrega la primera compra del amigo |
+  | `birthday` | 3.000 | Automática: cron diario, 8:00 a. m. de Colombia |
+
+- **Referidos**: no hay premio si el referente es embajador activo, si el pedido es de un embajador o si ambos comparten contacto, correo o celular. Cancelar después el pedido del amigo no retira los puntos.
+- **Cumpleaños**: una vez al año, a contactos enlazados con Medusa o con compras. Quien nació el 29 de febrero lo recibe el 28 en años no bisiestos.
+- **Ventas migradas** de Odoo Online (bloqueadas, sin despacho y con su referencia original) cuentan como entregadas en el historial y en `google_review`.
 
 ```powershell
 docker compose exec -T odoo bash -c 'odoo -d suplein_erp -u suplein_medusa_bridge --test-enable --test-tags /suplein_medusa_bridge --stop-after-init --http-port=8079 --gevent-port=8078 --db_host=$HOST --db_port=$PORT --db_user=$USER --db_password=$PASSWORD'

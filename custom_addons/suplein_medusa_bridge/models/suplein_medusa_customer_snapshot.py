@@ -99,7 +99,10 @@ class SupleinMedusaCustomerSnapshot(models.Model):
     @api.model
     def _encolar_cambio(self, foto, partner, premium, hasta, saldo):
         medusa_id = partner.medusa_customer_id
-        revision = (foto.revision if foto else 0) + 1
+        # La revisión sigue a la cuenta web, no al contacto: si el id de Medusa pasa de un contacto
+        # provisional al histórico (enlace por teléfono), Medusa debe recibir una revisión mayor.
+        revision = max(self.search([("medusa_customer_id", "=", medusa_id)]).mapped("revision")
+                       + [foto.revision if foto else 0]) + 1
         hasta_iso = fields.Date.to_string(hasta) if hasta else None
         payload = {
             "medusa_customer_id": medusa_id,
