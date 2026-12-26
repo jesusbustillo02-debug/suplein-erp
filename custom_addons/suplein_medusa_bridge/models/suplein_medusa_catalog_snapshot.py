@@ -13,8 +13,10 @@ Reglas (CLAUDE.md §3.1):
 - Alcance: productos activos y vendibles (`sale_ok`) con SKU y `suplein_publicar_web` (marcado por
   defecto en todo producto almacenable; excluye servicios, HIST-*, el descuento por puntos y envíos).
 - Precio = `list_price + price_extra` (precio final al público, COP entero). Nunca se suma IVA.
-- Promoción: `suplein_promo_price` (+ `price_extra`) vigente si > 0 y sin fecha límite o con `suplein_promo_end_date`
-  futura; se publica como `promo_price_cop` / `promo_ends_at` (ISO UTC) o `null`. El cron detecta el vencimiento.
+- Promoción: propia por variante (`product.product`: `suplein_promo_price`, `suplein_promo_start_date`,
+  `suplein_promo_end_date`). Vigente solo si `0 < promo < lst_price`, `(not start or now >= start)` y
+  `(not end or now < end)`. Si está programada o vencida publica `promo_price_cop: null` y
+  `promo_ends_at: null`. El cron detecta automáticamente tanto el inicio como el vencimiento.
 - Solo lee stock: jamás escribe en `stock.quant`, movimientos ni ventas.
 - Todo se ejecuta como el usuario técnico del puente (`with_user`), nunca con `sudo()`.
 """
@@ -146,14 +148,16 @@ class SupleinMedusaCatalogSnapshot(models.Model):
 
     @api.model
     def _promo_vigente(self, product, now=None):
-        """Promoción vigente del producto: (precio COP entero, vence UTC naive o False); (0, False) si
-        no hay o ya venció. Precio = `suplein_promo_price` + `price_extra` (mantiene el descuento en
-        variantes con extra); `list_price` regular no se toca."""
-        tmpl = product.product_tmpl_id
-        if not tmpl._suplein_promo_vigente(now):
+        """Promoción vigente de la variante: (precio COP entero, vence UTC naive o False); (0, False) si
+        no hay, está programada (`start > now`) o ya venció (`end <= now`). `list_price` y
+        `suplein_variant_price` nunca se alteran."""
+        if not product._suplein_promo_vigente(now):
             return 0, False
-        fin = tmpl.suplein_promo_end_date
-        precio = int(float_round(tmpl.suplein_promo_price + product.price_extra, precision_digits=0))
+        precio = int(float_round(product.suplein_promo_price, precision_digits=0))
+        regular = self._precio_base(product)
+        if precio <= 0 or precio >= regular:
+            return 0, False
+        fin = product.suplein_promo_end_date
         return precio, (fin.replace(microsecond=0) if fin else False)
 
     # ------------------------------------------------------------------

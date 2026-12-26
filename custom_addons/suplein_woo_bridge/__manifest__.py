@@ -4,7 +4,7 @@
     "summary": "Sincronización unidireccional Odoo → WooCommerce (suplein.com) por la API REST v3: "
                "precios, promociones, inventario y SKU, con cola de salida, reintentos y modo "
                "simulación (dry_run). Módulo temporal: se desinstala al activar la tienda nueva.",
-    "version": "18.0.1.0.0",
+    "version": "18.0.1.1.1",
     "category": "Technical",
     "author": "SUPLEIN",
     "license": "LGPL-3",

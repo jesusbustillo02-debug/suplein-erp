@@ -16,6 +16,8 @@ class ProductProduct(models.Model):
     suplein_woo_last_qty = fields.Integer(
         string="Stock enviado a WooCommerce", readonly=True, copy=False, default=-1,
         help="Última cantidad sincronizada; -1 = aún sin línea base.")
+    suplein_woo_last_promo = fields.Boolean(
+        string="Promo vigente en la última sincronización Woo", readonly=True, copy=False)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -26,7 +28,8 @@ class ProductProduct(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if {"suplein_variant_price", "default_code", "active"} & set(vals) \
+        if {"suplein_variant_price", "suplein_promo_price", "suplein_promo_start_date",
+                "suplein_promo_end_date", "default_code", "active"} & set(vals) \
                 and not self.env.context.get(CTX_SKIP):
             self.with_context(active_test=False).product_tmpl_id._woo_enqueue("cambio de variante")
         return res

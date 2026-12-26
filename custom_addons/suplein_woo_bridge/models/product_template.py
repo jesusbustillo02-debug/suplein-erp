@@ -10,7 +10,7 @@ CTX_SKIP = "suplein_woo_skip"
 # Cambios en la plantilla que obligan a sincronizar.
 TEMPLATE_TRIGGERS = {
     "list_price", "default_code", "active", "name", "suplein_promo_price",
-    "suplein_promo_end_date", "suplein_woo_sync_exclude", "type",
+    "suplein_promo_start_date", "suplein_promo_end_date", "suplein_woo_sync_exclude", "type",
 }
 
 

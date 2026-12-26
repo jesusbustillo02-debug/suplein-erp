@@ -51,16 +51,16 @@ class TestVariantPriceBridge(CatalogoCommon):
 
     def test_promo_se_valida_contra_el_precio_regular_de_la_variante(self):
         self.va.suplein_variant_price = 120000
-        self.tmpl.suplein_promo_price = 80000
+        self.va.suplein_promo_price = 100000
+        self.vb.suplein_promo_price = 80000
         self._sync(self.va, self.vb)
         data_a, data_b = self._payload("TEST-VP-A"), self._payload("TEST-VP-B")
-        # El descuento de plantilla se traslada al extra de cada variante (A: 80000+20000).
         self.assertEqual((data_a["price_cop"], data_a["promo_price_cop"]), (120000, 100000))
         self.assertEqual((data_b["price_cop"], data_b["promo_price_cop"]), (100000, 80000))
-        tmpl = self.va.product_tmpl_id
         # Promo igual o mayor al regular de la variante A (120000) se rechaza; menor se acepta.
         for malo in (120000, 130000):
             with self.subTest(promo=malo), self.assertRaises(ValidationError), self.env.cr.savepoint():
-                tmpl._suplein_aplicar_promo_medusa(self.va, malo, None)
-        res = tmpl._suplein_aplicar_promo_medusa(self.va, 110000, None)
+                self.va._suplein_aplicar_promo_medusa(malo, None)
+        res = self.va._suplein_aplicar_promo_medusa(110000, None)
         self.assertEqual((res["price_cop"], res["promo_price_cop"]), (120000, 110000))
+        self.assertEqual(self.vb.suplein_promo_price, 80000)

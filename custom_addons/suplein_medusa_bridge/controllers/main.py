@@ -47,8 +47,23 @@ SKU_RE = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,63}$")
 MAX_PRECIO_COP = 10 ** 9
 
 
+def _parse_iso_utc(valor, campo):
+    """Parsea una fecha ISO-8601 a datetime UTC naive (sin microsegundos), o None."""
+    if valor is None:
+        return None
+    if not isinstance(valor, str) or len(valor) > 40:
+        raise ValueError(campo)
+    try:
+        dt = datetime.fromisoformat(valor.strip().replace("Z", "+00:00").replace("z", "+00:00"))
+    except ValueError:
+        raise ValueError(campo) from None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt.replace(microsecond=0)
+
+
 def _normalizar_promo(data):
-    """Valida el cuerpo de `catalog/promo` -> (sku, precio entero o None, datetime UTC naive o None)."""
+    """Valida el cuerpo de `catalog/promo` -> (sku, precio entero o None, inicio UTC o None, fin UTC o None)."""
     if not isinstance(data, dict):
         raise ValueError("payload")
     sku = data.get("sku")
@@ -65,18 +80,9 @@ def _normalizar_promo(data):
         precio = int(precio)
         if precio < 0 or precio > MAX_PRECIO_COP:
             raise ValueError("promo_price_cop")
-    fin = data.get("promo_ends_at")
-    if fin is not None:
-        if not isinstance(fin, str) or len(fin) > 40:
-            raise ValueError("promo_ends_at")
-        try:
-            fin = datetime.fromisoformat(fin.strip().replace("Z", "+00:00").replace("z", "+00:00"))
-        except ValueError:
-            raise ValueError("promo_ends_at") from None
-        if fin.tzinfo is not None:
-            fin = fin.astimezone(timezone.utc).replace(tzinfo=None)
-        fin = fin.replace(microsecond=0)
-    return sku, precio, fin
+    inicio = _parse_iso_utc(data.get("promo_starts_at"), "promo_starts_at")
+    fin = _parse_iso_utc(data.get("promo_ends_at"), "promo_ends_at")
+    return sku, precio, inicio, fin
 
 
 def _json(status, payload):
@@ -273,12 +279,15 @@ class SupleinMedusaBridgeController(http.Controller):
         if error:
             return error
         try:
-            sku, precio, fin = _normalizar_promo(json.loads(raw.decode("utf-8")))
+            sku, precio, inicio, fin = _normalizar_promo(json.loads(raw.decode("utf-8")))
         except (UnicodeDecodeError, ValueError):
             return _json(400, {"ok": False, "error": "invalid_payload"})
-        if not precio and fin:
+        if not precio and (inicio or fin):
             return _json(400, {"ok": False, "error": "invalid_payload",
-                               "message": "promo_ends_at requiere promo_price_cop"})
+                               "message": "promo_starts_at y promo_ends_at requieren promo_price_cop"})
+        if inicio and fin and inicio >= fin:
+            return _json(400, {"ok": False, "error": "invalid_payload",
+                               "message": "promo_starts_at debe ser anterior a promo_ends_at"})
         bridge_user = request.env.ref(BRIDGE_USER_XMLID, raise_if_not_found=False)
         if not bridge_user:
             _logger.error("Puente Medusa: falta el usuario técnico %s.", BRIDGE_USER_XMLID)
@@ -293,7 +302,7 @@ class SupleinMedusaBridgeController(http.Controller):
                                "message": "Los servicios no admiten precio en promoción"})
         try:
             with request.env.cr.savepoint():
-                aplicado = product.product_tmpl_id._suplein_aplicar_promo_medusa(product, precio, fin)
+                aplicado = product._suplein_aplicar_promo_medusa(precio, fin, inicio)
         except ValidationError as exc:
             return _json(400, {"ok": False, "error": "invalid_payload",
                                "message": str(exc.args[0])[:300]})

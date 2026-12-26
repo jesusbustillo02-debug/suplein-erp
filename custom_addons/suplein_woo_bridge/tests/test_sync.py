@@ -81,11 +81,29 @@ class TestWooSync(WooCommon):
         self.assertEqual(woo["sale_price"], "40000")
         self.assertEqual(woo["date_on_sale_to_gmt"], fin.strftime("%Y-%m-%dT%H:%M:%S"))
         # La promoción vence: el cron lo detecta y limpia la oferta.
-        tmpl.with_context(suplein_woo_skip=True).write({"suplein_promo_end_date": fields.Datetime.now() - timedelta(minutes=1)})
+        tmpl.product_variant_id.with_context(suplein_woo_skip=True).write(
+            {"suplein_promo_end_date": fields.Datetime.now() - timedelta(minutes=1)})
         self.Outbox._detectar_cambios()
         self.Outbox._procesar_pendientes()
         woo = self.woo.products[tmpl.suplein_woo_product_id]
         self.assertEqual((woo["sale_price"], woo["date_on_sale_to_gmt"]), ("", ""))
+
+    def test_promo_programada_se_activa_por_cron_en_woo(self):
+        ahora = fields.Datetime.now().replace(microsecond=0)
+        inicio = ahora + timedelta(hours=2)
+        fin = ahora + timedelta(days=2)
+        tmpl = self.producto("TEST-W-PROG", price=50000, suplein_promo_price=39000,
+                             suplein_promo_start_date=inicio, suplein_promo_end_date=fin)
+        self.sync(tmpl)
+        woo = self.woo.products[tmpl.suplein_woo_product_id]
+        self.assertEqual((woo["sale_price"], woo["date_on_sale_to_gmt"]), ("", ""))
+        # Llega la fecha de inicio: el cron lo detecta y publica la oferta.
+        with patch.object(fields.Datetime, "now", return_value=inicio + timedelta(minutes=1)):
+            self.Outbox._detectar_cambios()
+            self.Outbox._procesar_pendientes()
+        woo = self.woo.products[tmpl.suplein_woo_product_id]
+        self.assertEqual((woo["sale_price"], woo["date_on_sale_to_gmt"]),
+                         ("39000", fin.strftime("%Y-%m-%dT%H:%M:%S")))
 
     def test_promo_indefinida_y_sin_promo(self):
         tmpl = self.producto("TEST-W-PI", price=50000, suplein_promo_price=30000)
@@ -250,7 +268,8 @@ class TestWooSimplesPorVariante(WooCommon):
     def test_variantes_existentes_como_simples_se_enlazan_y_actualizan(self):
         tmpl, va, vb = self.variable("TEST-W-SA", "TEST-W-SB", price=100000)
         vb.suplein_variant_price = 90000
-        tmpl.suplein_promo_price = 70000
+        va.suplein_promo_price = 70000
+        vb.suplein_promo_price = 60000
         self.stock(va, 6)
         self.woo.products[11] = {"id": 11, "sku": "TEST-W-SA", "type": "simple", "status": "publish"}
         self.woo.products[12] = {"id": 12, "sku": "TEST-W-SB", "type": "simple", "status": "publish"}

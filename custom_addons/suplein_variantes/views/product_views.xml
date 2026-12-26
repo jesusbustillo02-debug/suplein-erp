@@ -1,6 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Ficha del producto: tabla editable de precio y costo por variante -->
+    <!-- Ficha del producto (plantilla): bloque de oferta en Información general para productos simples -->
+    <record id="product_template_form_view_suplein_promo" model="ir.ui.view">
+        <field name="name">product.template.form.suplein.promo</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="priority">15</field>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='group_standard_price']//div[@name='list_price_uom']" position="after">
+                <field name="suplein_promo_price" widget="monetary" options="{'currency_field': 'currency_id'}"
+                       invisible="type == 'service' or product_variant_count &gt; 1"/>
+                <field name="suplein_promo_start_date"
+                       invisible="type == 'service' or product_variant_count &gt; 1 or not suplein_promo_price"/>
+                <field name="suplein_promo_end_date"
+                       invisible="type == 'service' or product_variant_count &gt; 1 or not suplein_promo_price"/>
+                <field name="suplein_promo_state" widget="badge"
+                       decoration-info="suplein_promo_state == 'scheduled'"
+                       decoration-success="suplein_promo_state == 'active'"
+                       decoration-danger="suplein_promo_state == 'expired'"
+                       decoration-muted="suplein_promo_state == 'none'"
+                       invisible="type == 'service' or product_variant_count &gt; 1 or suplein_promo_state == 'none'"/>
+                <div name="suplein_promo_variantes_aviso" colspan="2" class="text-muted"
+                     invisible="type == 'service' or product_variant_count &lt;= 1">
+                    Las ofertas de productos con variantes se gestionan de forma independiente por variante
+                    en la pestaña «Precios y Costos por Variante».
+                </div>
+                <field name="suplein_promo_activa" invisible="1"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Lista de plantillas de producto: columnas de oferta -->
+    <record id="product_template_tree_view_suplein_promo" model="ir.ui.view">
+        <field name="name">product.template.list.suplein.promo</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='list_price']" position="after">
+                <field name="suplein_promo_price" optional="show" widget="monetary"
+                       options="{'currency_field': 'currency_id'}"/>
+                <field name="suplein_promo_start_date" optional="hide"/>
+                <field name="suplein_promo_end_date" optional="show"/>
+                <field name="suplein_promo_state" optional="show" widget="badge"
+                       decoration-info="suplein_promo_state == 'scheduled'"
+                       decoration-success="suplein_promo_state == 'active'"
+                       decoration-danger="suplein_promo_state == 'expired'"
+                       decoration-muted="suplein_promo_state == 'none'"/>
+                <field name="suplein_promo_activa" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Ficha del producto: tabla editable de precio, costo y oferta por variante -->
     <record id="product_template_form_view_suplein_variantes" model="ir.ui.view">
         <field name="name">product.template.form.suplein.variantes</field>
         <field name="model">product.template</field>
@@ -23,6 +74,16 @@
                                    options="{'currency_field': 'currency_id'}"/>
                             <field name="lst_price" string="Precio vigente" widget="monetary"
                                    options="{'currency_field': 'currency_id'}" readonly="1" optional="hide"/>
+                            <field name="suplein_promo_price" string="Precio en promoción" widget="monetary"
+                                   options="{'currency_field': 'currency_id'}"/>
+                            <field name="suplein_promo_start_date" string="Inicio promoción"/>
+                            <field name="suplein_promo_end_date" string="Fin promoción"/>
+                            <field name="suplein_promo_state" string="Estado promo" widget="badge"
+                                   decoration-info="suplein_promo_state == 'scheduled'"
+                                   decoration-success="suplein_promo_state == 'active'"
+                                   decoration-danger="suplein_promo_state == 'expired'"
+                                   decoration-muted="suplein_promo_state == 'none'"
+                                   readonly="1"/>
                             <field name="qty_available" string="Stock a la mano" readonly="1"/>
                             <field name="currency_id" column_invisible="1"/>
                             <field name="cost_currency_id" column_invisible="1"/>
@@ -30,9 +91,34 @@
                     </field>
                     <p class="text-muted">
                         «Precio de venta» en 0 = precio de la plantilla + extras de atributos.
-                        Con un valor, ese es el precio real de la variante y no cambia las demás.
+                        Cada variante puede tener su propia oferta («Precio en promoción» menor al precio regular)
+                        con fechas opcionales de inicio y fin en UTC.
                     </p>
                 </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Variantes de producto: ficha completa (sobrescribe visibilidad de plantilla para mostrar oferta propia) -->
+    <record id="product_normal_form_view_suplein_promo" model="ir.ui.view">
+        <field name="name">product.product.form.suplein.promo</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_normal_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='suplein_promo_price']" position="attributes">
+                <attribute name="invisible">type == 'service'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='suplein_promo_start_date']" position="attributes">
+                <attribute name="invisible">type == 'service' or not suplein_promo_price</attribute>
+            </xpath>
+            <xpath expr="//field[@name='suplein_promo_end_date']" position="attributes">
+                <attribute name="invisible">type == 'service' or not suplein_promo_price</attribute>
+            </xpath>
+            <xpath expr="//field[@name='suplein_promo_state']" position="attributes">
+                <attribute name="invisible">type == 'service' or suplein_promo_state == 'none'</attribute>
+            </xpath>
+            <xpath expr="//div[@name='suplein_promo_variantes_aviso']" position="attributes">
+                <attribute name="invisible">1</attribute>
             </xpath>
         </field>
     </record>
@@ -49,6 +135,19 @@
                     <field name="suplein_variant_price" class="oe_inline" widget="monetary"
                            options="{'currency_field': 'currency_id', 'field_digits': True}"/>
                 </div>
+                <field name="suplein_promo_price" widget="monetary"
+                       options="{'currency_field': 'currency_id', 'field_digits': True}"
+                       invisible="type == 'service'"/>
+                <field name="suplein_promo_start_date"
+                       invisible="type == 'service' or not suplein_promo_price"/>
+                <field name="suplein_promo_end_date"
+                       invisible="type == 'service' or not suplein_promo_price"/>
+                <field name="suplein_promo_state" widget="badge"
+                       decoration-info="suplein_promo_state == 'scheduled'"
+                       decoration-success="suplein_promo_state == 'active'"
+                       decoration-danger="suplein_promo_state == 'expired'"
+                       decoration-muted="suplein_promo_state == 'none'"
+                       invisible="type == 'service' or suplein_promo_state == 'none'"/>
             </xpath>
         </field>
     </record>
@@ -65,6 +164,17 @@
             </xpath>
             <xpath expr="//field[@name='lst_price']" position="before">
                 <field name="suplein_variant_price" optional="show" string="Precio de venta"/>
+            </xpath>
+            <xpath expr="//field[@name='lst_price']" position="after">
+                <field name="suplein_promo_price" optional="show" widget="monetary"
+                       options="{'currency_field': 'currency_id'}"/>
+                <field name="suplein_promo_start_date" optional="hide"/>
+                <field name="suplein_promo_end_date" optional="show"/>
+                <field name="suplein_promo_state" optional="show" widget="badge"
+                       decoration-info="suplein_promo_state == 'scheduled'"
+                       decoration-success="suplein_promo_state == 'active'"
+                       decoration-danger="suplein_promo_state == 'expired'"
+                       decoration-muted="suplein_promo_state == 'none'"/>
             </xpath>
         </field>
     </record>

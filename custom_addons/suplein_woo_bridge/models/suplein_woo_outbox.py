@@ -104,7 +104,7 @@ class SupleinWooOutbox(models.Model):
         productos = Product.search([
             ("default_code", "!=", False), ("type", "!=", "service"),
             ("suplein_woo_last_qty", ">=", 0), ("product_tmpl_id.suplein_woo_sync_exclude", "=", False),
-            ("product_tmpl_id.suplein_woo_product_id", ">", 0),
+            "|", ("product_tmpl_id.suplein_woo_product_id", ">", 0), ("suplein_woo_simple_product_id", ">", 0),
         ])
         now = fields.Datetime.now()
         cambiados = self.env["product.template"]
@@ -113,9 +113,8 @@ class SupleinWooOutbox(models.Model):
             if max(0, int(p.qty_available)) != p.suplein_woo_last_qty:
                 cambiados |= p.product_tmpl_id
                 motivos.add("stock")
-        for tmpl in productos.product_tmpl_id:
-            if tmpl._suplein_promo_vigente(now) != tmpl.suplein_woo_last_promo:
-                cambiados |= tmpl
+            if p._suplein_promo_vigente(now) != p.suplein_woo_last_promo:
+                cambiados |= p.product_tmpl_id
                 motivos.add("promoción")
         if cambiados:
             self._enqueue(cambiados, "cambio de " + " y ".join(sorted(motivos)))
@@ -198,12 +197,12 @@ class SupleinWooOutbox(models.Model):
         """Campos Woo de un producto simple o de una variación (precio, promo, stock, SKU)."""
         regular = int(round(product.lst_price))
         sale, fecha_fin = "", ""
-        if tmpl._suplein_promo_vigente(now):
-            promo = int(round(tmpl.suplein_promo_price + product.price_extra))
+        if product._suplein_promo_vigente(now):
+            promo = int(round(product.suplein_promo_price))
             if 0 < promo < regular:
                 sale = str(promo)
-                if tmpl.suplein_promo_end_date:
-                    fecha_fin = fields.Datetime.to_datetime(tmpl.suplein_promo_end_date).strftime("%Y-%m-%dT%H:%M:%S")
+                if product.suplein_promo_end_date:
+                    fecha_fin = fields.Datetime.to_datetime(product.suplein_promo_end_date).strftime("%Y-%m-%dT%H:%M:%S")
         qty = max(0, int(product.qty_available))
         return {
             "sku": product.default_code,
@@ -245,7 +244,10 @@ class SupleinWooOutbox(models.Model):
             if len(activos) > 1 else self._sync_simple(ctx_skip, variantes[:1], client, dry_run, write, now)
         # Línea base para que el cron solo detecte cambios posteriores.
         for p in variantes:
-            p.with_context(suplein_woo_skip=True).suplein_woo_last_qty = max(0, int(p.qty_available))
+            p.with_context(suplein_woo_skip=True).write({
+                "suplein_woo_last_qty": max(0, int(p.qty_available)),
+                "suplein_woo_last_promo": p._suplein_promo_vigente(now),
+            })
         ctx_skip.suplein_woo_last_promo = tmpl._suplein_promo_vigente(now)
         return accion
 
