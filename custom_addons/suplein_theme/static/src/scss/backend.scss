@@ -1,0 +1,167 @@
+// ============================================================================
+// SUPLEIN Theme — Backend Styles (Opción A: Híbrido Profesional)
+// Barra superior negra/dorada + botones primarios dorados + vistas claras
+// ============================================================================
+
+$suplein-black: #000000;
+$suplein-charcoal: #111111;
+$suplein-gold: #d9b505;
+$suplein-gold-hover: #b89904;
+$suplein-gold-dark: #8a7200;
+
+// ----------------------------------------------------------------------------
+// 1. Barra superior (.o_main_navbar)
+// ----------------------------------------------------------------------------
+.o_main_navbar {
+    background-color: $suplein-black !important;
+    border-bottom: 2px solid $suplein-gold !important;
+    color: #ffffff;
+
+    .o_menu_brand,
+    .o_nav_entry,
+    .dropdown-toggle,
+    .o_navbar_apps_menu > .o-dropdown > button,
+    .o_menu_toggle {
+        color: #ffffff;
+        transition: color 0.15s ease, background-color 0.15s ease;
+
+        &:hover,
+        &:focus,
+        &.active,
+        &.show {
+            color: $suplein-gold !important;
+            background-color: rgba(217, 181, 5, 0.12) !important;
+        }
+    }
+
+    .o_menu_systray {
+        button,
+        a,
+        .o-dropdown > button {
+            color: #ffffff;
+
+            &:hover,
+            &:focus {
+                color: $suplein-gold;
+            }
+        }
+    }
+}
+
+// Logo discreto SUPLEIN integrado en la barra superior
+.o_suplein_navbar_logo {
+    height: var(--o-navbar-height, 46px);
+    padding: 0 10px 0 4px;
+    text-decoration: none;
+    flex-shrink: 0;
+    opacity: 0.95;
+    transition: opacity 0.15s ease;
+
+    &:hover {
+        opacity: 1;
+    }
+
+    img {
+        height: 16px;
+        width: auto;
+        display: block;
+        object-fit: contain;
+    }
+}
+
+// ----------------------------------------------------------------------------
+// 2. Botones primarios (Nuevo, Guardar, Confirmar) — #d9b505 + texto #000000
+// ----------------------------------------------------------------------------
+.btn-primary,
+.o_form_button_save,
+.o_list_button_add,
+.o-kanban-button-new {
+    --btn-bg: #{$suplein-gold};
+    --btn-border-color: #{$suplein-gold};
+    --btn-color: #{$suplein-black};
+    --btn-hover-bg: #{$suplein-gold-hover};
+    --btn-hover-border-color: #{$suplein-gold-hover};
+    --btn-hover-color: #{$suplein-black};
+    --btn-active-bg: #{$suplein-gold-hover};
+    --btn-active-border-color: #{$suplein-gold-hover};
+    --btn-active-color: #{$suplein-black};
+    --btn-disabled-bg: #{$suplein-gold};
+    --btn-disabled-border-color: #{$suplein-gold};
+    --btn-disabled-color: #{$suplein-black};
+
+    background-color: $suplein-gold;
+    border-color: $suplein-gold;
+    color: $suplein-black;
+    font-weight: 700;
+
+    &:hover,
+    &:focus,
+    &:active,
+    &.active {
+        background-color: $suplein-gold-hover;
+        border-color: $suplein-gold-hover;
+        color: $suplein-black;
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.2rem rgba(217, 181, 5, 0.35);
+    }
+}
+
+.btn-outline-primary {
+    color: $suplein-charcoal;
+    border-color: $suplein-gold-dark;
+
+    &:hover,
+    &:focus,
+    &:active {
+        background-color: $suplein-gold;
+        border-color: $suplein-gold;
+        color: $suplein-black;
+    }
+}
+
+// ----------------------------------------------------------------------------
+// 3. Alto contraste sobre fondos claros (NUNCA amarillo claro sobre blanco)
+// ----------------------------------------------------------------------------
+.o_web_client {
+    // Pestañas activas en formularios (notebook)
+    .nav-tabs .nav-link.active,
+    .o_notebook .nav-tabs .nav-link.active {
+        color: $suplein-charcoal;
+        font-weight: 600;
+        border-top: 2px solid $suplein-gold;
+    }
+
+    // Switches y checkboxes marcados
+    .form-check-input:checked {
+        background-color: $suplein-charcoal;
+        border-color: $suplein-charcoal;
+    }
+
+    .form-check-input:focus {
+        border-color: $suplein-gold;
+        box-shadow: 0 0 0 0.2rem rgba(217, 181, 5, 0.25);
+    }
+
+    // Focus de inputs en vistas claras
+    .form-control:focus,
+    .form-select:focus,
+    .o_input:focus {
+        border-color: $suplein-gold-dark;
+        box-shadow: 0 0 0 0.15rem rgba(217, 181, 5, 0.25);
+    }
+
+    // Statusbar activo en formularios
+    .o_statusbar_status .o_arrow_button_current.disabled {
+        color: $suplein-charcoal;
+        font-weight: 700;
+        border-bottom: 2px solid $suplein-gold;
+    }
+
+    // Elemento activo en menú desplegable de apps
+    .o_navbar_apps_menu .dropdown-item.focus,
+    .o_navbar_apps_menu .dropdown-item:hover {
+        border-left: 3px solid $suplein-gold;
+    }
+}

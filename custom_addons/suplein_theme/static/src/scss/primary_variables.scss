@@ -1,0 +1,45 @@
+// ============================================================================
+// SUPLEIN Theme — Primary Variables (Opción A: Híbrido Profesional)
+// Inyectado al inicio de web._assets_primary_variables (sobreescribe !default)
+// ============================================================================
+
+$o-system-fonts: (
+    "Archivo",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    Arial,
+    sans-serif,
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Segoe UI Symbol",
+    "Noto Color Emoji"
+);
+
+// Paleta SUPLEIN
+$suplein-black: #000000;
+$suplein-charcoal: #111111;
+$suplein-gold: #d9b505;
+$suplein-gold-hover: #b89904;
+$suplein-gold-text-on-light: #8a7200;
+
+// Reemplazo del morado clásico de Odoo manteniendo alto contraste sobre blanco
+$o-brand-odoo: $suplein-black;
+$o-community-color: $suplein-charcoal;
+$o-enterprise-color: $suplein-charcoal;
+$o-brand-primary: $suplein-charcoal;
+$o-action: $suplein-gold-text-on-light;
+$o-main-link-color: $suplein-gold-text-on-light;
+$o-input-border-required: $suplein-charcoal;
+
+// Barra superior (navbar) negro puro + acento dorado
+$o-navbar-background: $suplein-black;
+$o-navbar-border-bottom: 2px solid $suplein-gold;
+$o-navbar-entry-color: #ffffff;
+$o-navbar-entry-color--hover: $suplein-gold;
+$o-navbar-entry-bg--hover: rgba(217, 181, 5, 0.12);
+$o-navbar-entry-color--active: $suplein-gold;
+$o-navbar-entry-bg--active: rgba(217, 181, 5, 0.16);
+$o-navbar-brand-color: #ffffff;

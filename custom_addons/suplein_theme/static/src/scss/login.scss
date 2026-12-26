@@ -1,0 +1,158 @@
+// ============================================================================
+// SUPLEIN Theme — Login Screen (/web/login)
+// Fondo negro #000000, tarjeta #141416 con acento dorado #d9b505
+// ============================================================================
+
+$suplein-black: #000000;
+$suplein-card-bg: #141416;
+$suplein-card-border: rgba(217, 181, 5, 0.35);
+$suplein-gold: #d9b505;
+$suplein-gold-hover: #b89904;
+
+body.o_suplein_login {
+    background-color: $suplein-black !important;
+    background-image: radial-gradient(
+        circle at 50% 0%,
+        rgba(217, 181, 5, 0.12) 0%,
+        rgba(0, 0, 0, 1) 58%
+    );
+    color: #f4f4f5;
+    min-height: 100vh;
+    font-family: "Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+
+    main {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .container {
+        width: 100%;
+        padding-top: 2rem !important;
+        padding-bottom: 2rem !important;
+    }
+
+    .card.o_database_list,
+    .card.o_suplein_login_card {
+        --card-bg: #{$suplein-card-bg};
+        --bs-card-bg: #{$suplein-card-bg};
+        max-width: 400px !important;
+        width: 100%;
+        background: $suplein-card-bg !important;
+        background-color: $suplein-card-bg !important;
+        border: 1px solid $suplein-card-border !important;
+        border-top: 3px solid $suplein-gold !important;
+        border-radius: 12px !important;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+        color: #f4f4f5;
+
+        .card-body {
+            padding: 2rem 1.75rem;
+            background-color: transparent !important;
+        }
+
+        .border-bottom {
+            border-color: rgba(255, 255, 255, 0.12) !important;
+        }
+
+        .border-top {
+            border-color: rgba(255, 255, 255, 0.12) !important;
+        }
+    }
+
+    .o_suplein_login_logo {
+        max-height: 44px;
+        max-width: 240px;
+        width: auto;
+        height: auto;
+        display: block;
+        margin: 0.25rem auto;
+        object-fit: contain;
+    }
+
+    .form-label,
+    label {
+        color: #e4e4e7;
+        font-weight: 600;
+        font-size: 0.875rem;
+    }
+
+    .form-control {
+        background-color: #ffffff;
+        color: #111111;
+        border: 1px solid #d4d4d8;
+        border-radius: 8px;
+        padding: 0.6rem 0.85rem;
+
+        &::placeholder {
+            color: #71717a;
+        }
+
+        &:focus {
+            background-color: #ffffff;
+            color: #111111;
+            border-color: $suplein-gold;
+            box-shadow: 0 0 0 0.2rem rgba(217, 181, 5, 0.28);
+        }
+    }
+
+    .btn-primary {
+        background-color: $suplein-gold !important;
+        border-color: $suplein-gold !important;
+        color: $suplein-black !important;
+        font-weight: 700;
+        border-radius: 8px;
+        padding: 0.65rem 1rem;
+        letter-spacing: 0.02em;
+        transition: background-color 0.15s ease, transform 0.1s ease;
+
+        &:hover,
+        &:focus,
+        &:active {
+            background-color: $suplein-gold-hover !important;
+            border-color: $suplein-gold-hover !important;
+            color: $suplein-black !important;
+        }
+
+        &:focus-visible {
+            box-shadow: 0 0 0 0.25rem rgba(217, 181, 5, 0.35);
+        }
+    }
+
+    .btn-link,
+    a {
+        color: $suplein-gold;
+        text-decoration: none;
+
+        &:hover,
+        &:focus {
+            color: #f3d23c;
+            text-decoration: underline;
+        }
+    }
+
+    // Ocultar footer vacío si no quedó ningún enlace visible y limpiar borde residual
+    .card-body > .text-center.small.mt-4.pt-3.border-top {
+        &:empty {
+            display: none;
+        }
+
+        a.border-end {
+            border-right: none !important;
+            padding-right: 0 !important;
+            margin-right: 0 !important;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .card.o_database_list .card-body {
+            padding: 1.5rem 1.25rem;
+        }
+
+        .o_suplein_login_logo {
+            max-height: 36px;
+            max-width: 200px;
+        }
+    }
+}
