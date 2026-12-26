@@ -12,6 +12,8 @@ class SaleOrder(models.Model):
     _inherit = "sale.order"
 
     suplein_sms_confirmed_sent = fields.Boolean(string="SMS de confirmación enviado", copy=False, readonly=True)
+    suplein_email_received_sent = fields.Boolean(
+        string="Correo «pedido recibido» enviado", default=False, copy=False, readonly=True)
 
     suplein_sms_internal_alert_sent = fields.Boolean(
         string="Alerta interna de pedido enviada", default=False, copy=False, readonly=True)
@@ -29,4 +31,15 @@ class SaleOrder(models.Model):
                         order.suplein_sms_confirmed_sent = True
             except Exception as exc:  # noqa: BLE001 - jamás bloquear la confirmación
                 _logger.warning("suplein_sms: SMS de pedido confirmado no enviado (%s).", type(exc).__name__)
+        for order in self.filtered(lambda o: o.state == "sale" and not o.suplein_email_received_sent):
+            try:
+                with self.env.cr.savepoint():
+                    rule = self.env["suplein.sms.auto.rule"]._get_rule("sale_confirmed")
+                    if rule and rule._enviar_correo_a_registro(
+                        order, order.partner_id, es_web=order._suplein_es_pedido_medusa()
+                    ):
+                        # sudo acotado: marcar flag técnico tras envío exitoso
+                        order.sudo().suplein_email_received_sent = True
+            except Exception as exc:  # noqa: BLE001 - jamás bloquear la confirmación
+                _logger.warning("suplein_sms: correo de pedido recibido no enviado (%s).", type(exc).__name__)
         return res

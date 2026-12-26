@@ -10,10 +10,14 @@
                 <field name="code" optional="hide"/>
                 <field name="body"/>
                 <field name="is_internal_order" column_invisible="1"/>
+                <field name="supports_email" column_invisible="1"/>
                 <field name="channel_scope" optional="show" invisible="is_internal_order"/>
                 <field name="internal_phones" optional="show" invisible="not is_internal_order"/>
                 <field name="char_count"/>
-                <field name="active_sending" widget="boolean_toggle"/>
+                <field name="active_sending" widget="boolean_toggle" string="SMS activo"/>
+                <field name="email_active_sending" widget="boolean_toggle" optional="show" invisible="not supports_email"/>
+                <field name="email_channel_scope" optional="show" invisible="not supports_email"/>
+                <field name="email_template_id" optional="hide" invisible="not supports_email"/>
             </list>
         </field>
     </record>
@@ -31,11 +35,24 @@
                         </group>
                         <group>
                             <field name="is_internal_order" invisible="1"/>
+                            <field name="supports_email" invisible="1"/>
                             <field name="channel_scope" invisible="is_internal_order"/>
                             <field name="respect_opt_out" invisible="is_internal_order"/>
                             <field name="internal_phones" invisible="not is_internal_order"
                                    placeholder="3001234567, 3116465141"/>
                             <field name="char_count"/>
+                        </group>
+                    </group>
+                    <group string="Correo electrónico automático" invisible="not supports_email">
+                        <group>
+                            <field name="email_active_sending" widget="boolean_toggle"/>
+                            <field name="email_channel_scope"/>
+                        </group>
+                        <group>
+                            <field name="email_template_id" options="{'no_create': True}"/>
+                            <button name="action_open_email_template" type="object"
+                                    string="Editar plantilla HTML" class="btn-link"
+                                    icon="fa-external-link" invisible="not email_template_id"/>
                         </group>
                     </group>
                     <field name="body" placeholder="SUPLEIN: Tu pedido se encuentra en camino."/>

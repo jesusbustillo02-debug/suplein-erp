@@ -20,7 +20,7 @@
     <record id="auto_rule_sale_confirmed" model="suplein.sms.auto.rule">
         <field name="sequence">30</field>
         <field name="code">sale_confirmed</field>
-        <field name="name">Pedido confirmado (Ventas)</field>
+        <field name="name">Pedido recibido (Confirmado)</field>
         <field name="active_sending" eval="False"/>
         <field name="respect_opt_out" eval="False"/>
         <field name="body">SUPLEIN: Recibimos tu pedido {pedido}. Ya lo estamos preparando.</field>

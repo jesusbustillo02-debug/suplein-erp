@@ -35,6 +35,12 @@ EVENTOS = {
 # Alertas al equipo de SUPLEIN por un pedido nuevo: van a números internos, no al cliente.
 _PEDIDO_VARS = ("pedido", "nombre", "telefono", "total", "ciudad", "canal", "items_count", "estado_pago")
 ALERTAS_PEDIDO = ("internal_order_whatsapp", "internal_order_medusa")
+EMAIL_ORDER_RULES = ("sale_confirmed", "delivery_shipped", "delivery_delivered")
+_EMAIL_DEFAULTS = {
+    "sale_confirmed": ("suplein_sms.mail_template_order_received", True, "manual_only"),
+    "delivery_shipped": ("suplein_sms.mail_template_order_shipped", True, "all"),
+    "delivery_delivered": ("suplein_sms.mail_template_order_delivered", True, "all"),
+}
 EVENTOS.update(dict.fromkeys(ALERTAS_PEDIDO, _PEDIDO_VARS))
 CANALES = {"internal_order_whatsapp": "WhatsApp", "internal_order_medusa": "Web"}
 MAX_NOMBRE_ALERTA = 40
@@ -71,6 +77,19 @@ class SupleinSmsAutoRule(models.Model):
         help="Celulares colombianos que reciben la alerta, separados por coma. Vacío: se usa el "
              "celular interno de SMS Marketing > Alertas de stock.")
     is_internal_order = fields.Boolean(compute="_compute_is_internal_order")
+    supports_email = fields.Boolean(compute="_compute_supports_email")
+    email_active_sending = fields.Boolean(
+        string="Correo activo", default=False,
+        help="Enciende o apaga el envío automático de correo HTML para este estado de pedido, "
+             "de forma independiente al SMS.")
+    email_channel_scope = fields.Selection(
+        [("all", "Todos los pedidos"), ("manual_only", "Solo locales / WhatsApp"),
+         ("web_only", "Solo tienda web (Medusa)")],
+        string="Pedidos (correo)", default="all", required=True,
+        help="Evita correos duplicados cuando la tienda web ya envía su propia confirmación.")
+    email_template_id = fields.Many2one(
+        "mail.template", string="Plantilla de correo",
+        help="Plantilla HTML editable asociada a este estado de pedido.")
     char_count = fields.Integer(string="Caracteres", compute="_compute_texto")
     gsm_warning = fields.Char(string="Aviso de longitud", compute="_compute_texto")
     available_variables = fields.Char(string="Variables permitidas", compute="_compute_variables")
@@ -110,6 +129,25 @@ class SupleinSmsAutoRule(models.Model):
     def _compute_is_internal_order(self):
         for rec in self:
             rec.is_internal_order = rec.code in ALERTAS_PEDIDO
+
+    @api.depends("code")
+    def _compute_supports_email(self):
+        for rec in self:
+            rec.supports_email = rec.code in EMAIL_ORDER_RULES
+
+    def action_open_email_template(self):
+        """Abre la plantilla HTML asociada en vista formulario para editarla."""
+        self.ensure_one()
+        if not self.email_template_id:
+            return False
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Plantilla de correo"),
+            "res_model": "mail.template",
+            "res_id": self.email_template_id.id,
+            "view_mode": "form",
+            "target": "current",
+        }
 
     @api.depends("body", "code")
     def _compute_texto(self):
@@ -173,6 +211,57 @@ class SupleinSmsAutoRule(models.Model):
         self.ensure_one()
         return (self.channel_scope == "all"
                 or (self.channel_scope == "web_only") == bool(es_web))
+
+    def _aplica_correo_a(self, es_web):
+        self.ensure_one()
+        return (self.email_channel_scope == "all"
+                or (self.email_channel_scope == "web_only") == bool(es_web))
+
+    @api.model
+    def _suplein_init_email_defaults(self):
+        """Enlaza las plantillas HTML oficiales a las reglas de pedido solo si aún no tienen
+        plantilla asignada, sin sobrescribir ediciones previas del usuario."""
+        for code, (xmlid, active_default, scope_default) in _EMAIL_DEFAULTS.items():
+            rule = self.sudo().search([("code", "=", code)], limit=1)
+            template = self.env.ref(xmlid, raise_if_not_found=False)
+            if rule and template and not rule.email_template_id:
+                rule.sudo().write({
+                    "email_template_id": template.id,
+                    "email_active_sending": active_default,
+                    "email_channel_scope": scope_default,
+                })
+
+    def _enviar_correo_a_registro(self, record, partner, es_web=False):
+        """Envía el correo HTML de esta regla sobre `record` al `partner`.
+        Devuelve True si se envió sin error; False si se omitió o falló.
+        Privado (sin RPC) y nunca lanza para no bloquear ventas ni inventario."""
+        self.ensure_one()
+        if (not self.supports_email or not self.email_active_sending
+                or not self._aplica_correo_a(es_web) or not self.email_template_id):
+            return False
+        email = (partner.email or "").strip() if partner else ""
+        if not email:
+            return False
+        # sudo acotado: quien confirma/valida puede no tener acceso a mail.template/mail.mail;
+        # la plantilla y el registro salen de la regla y del evento, nunca de parámetros RPC.
+        template = self.email_template_id.sudo()
+        if template.model != record._name:
+            _logger.warning(
+                "suplein_sms: plantilla de correo %s incompatible con %s.",
+                template.id, record._name,
+            )
+            return False
+        mail_id = template.send_mail(record.id, force_send=True, raise_exception=False)
+        if not mail_id:
+            return False
+        mail = self.env["mail.mail"].sudo().browse(mail_id)
+        if mail.exists() and mail.state == "exception":
+            _logger.warning(
+                "suplein_sms: correo automático %s en estado exception para %s(%s).",
+                self.code, record._name, record.id,
+            )
+            return False
+        return True
 
     def _enviar_a_partner(self, partner, valores, es_web=False, force_test=False):
         """Envía la regla a `partner`. Devuelve el resultado de `_send_sms` o None si se omite

@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- noupdate="1": actualizar el módulo no sobrescribe ediciones del usuario en las plantillas HTML. -->
+    <data noupdate="1">
+        <!-- 1. Pedido Recibido -->
+        <record id="mail_template_order_received" model="mail.template">
+            <field name="name">SUPLEIN: Pedido Recibido</field>
+            <field name="model_id" ref="sale.model_sale_order"/>
+            <field name="email_from">SUPLEIN &lt;notificaciones@suplein.com&gt;</field>
+            <field name="reply_to">contacto@suplein.com</field>
+            <field name="partner_to">{{ object.partner_id.id }}</field>
+            <field name="lang">{{ object.partner_id.lang }}</field>
+            <field name="auto_delete" eval="False"/>
+            <field name="subject">SUPLEIN: Recibimos tu pedido {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                        <tr>
+                            <td align="center">
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
+                                    <!-- Encabezado -->
+                                    <tr>
+                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
+                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
+                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Pedido recibido</div>
+                                        </td>
+                                    </tr>
+                                    <!-- Cuerpo -->
+                                    <tr>
+                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
+                                            <p style="margin:0 0 14px 0;">
+                                                Hola <strong t-out="object.partner_id.name or 'Atleta'">Cliente</strong>,
+                                            </p>
+                                            <p style="margin:0 0 18px 0;">
+                                                ¡Gracias por entrenar y confiar en <strong>SUPLEIN</strong>! Recibimos tu pedido
+                                                <strong style="color:#000000;" t-out="object.name">S00001</strong>
+                                                y nuestro equipo ya lo está preparando para despacho.
+                                            </p>
+                                            <!-- Tabla de productos -->
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin:18px 0;font-size:14px;">
+                                                <thead>
+                                                    <tr style="background-color:#111111;color:#ffffff;">
+                                                        <th align="left" style="padding:10px 12px;border-bottom:2px solid #d9b505;">Producto</th>
+                                                        <th align="center" style="padding:10px 8px;border-bottom:2px solid #d9b505;width:70px;">Cant.</th>
+                                                        <th align="right" style="padding:10px 12px;border-bottom:2px solid #d9b505;width:130px;">Subtotal</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <t t-foreach="object.order_line.filtered(lambda l: not l.display_type)" t-as="line">
+                                                        <tr style="border-bottom:1px solid #eeeeee;">
+                                                            <td style="padding:10px 12px;color:#222222;" t-out="line.product_id.display_name or line.name">Producto</td>
+                                                            <td align="center" style="padding:10px 8px;color:#444444;" t-out="'%g' % (line.product_uom_qty or 0)">1</td>
+                                                            <td align="right" style="padding:10px 12px;color:#222222;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(line.price_subtotal or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
+                                                        </tr>
+                                                    </t>
+                                                </tbody>
+                                                <tfoot>
+                                                    <tr style="background-color:#fafafa;">
+                                                        <td colspan="2" align="right" style="padding:12px;font-weight:bold;color:#111111;border-top:2px solid #111111;">Total del pedido</td>
+                                                        <td align="right" style="padding:12px;font-weight:bold;color:#000000;font-size:16px;border-top:2px solid #111111;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(object.amount_total or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
+                                                    </tr>
+                                                </tfoot>
+                                            </table>
+                                            <!-- Dirección de entrega -->
+                                            <t t-set="shipping" t-value="object.partner_shipping_id or object.partner_id"/>
+                                            <t t-if="shipping and (shipping.street or shipping.city)">
+                                                <div style="background-color:#fafafa;border-left:4px solid #d9b505;padding:12px 16px;margin:18px 0;border-radius:4px;">
+                                                    <div style="font-size:12px;font-weight:bold;color:#111111;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:4px;">Dirección de entrega</div>
+                                                    <div style="font-size:14px;color:#333333;">
+                                                        <t t-if="shipping.street"><span t-out="shipping.street">Calle 123</span></t>
+                                                        <t t-if="shipping.street and shipping.city"> — </t>
+                                                        <t t-if="shipping.city"><span t-out="shipping.city">Barranquilla</span></t>
+                                                    </div>
+                                                </div>
+                                            </t>
+                                            <p style="margin:18px 0 22px 0;color:#444444;">
+                                                Te avisaremos en cuanto tu pedido salga a ruta. ¿Tienes alguna duda? Escríbenos directo por WhatsApp:
+                                            </p>
+                                            <!-- CTA WhatsApp -->
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                                                <tr>
+                                                    <td align="center">
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
+                                                            Escribir por WhatsApp (324 672 5262)
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                    <!-- Pie -->
+                                    <tr>
+                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
+                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                            <div>
+                                                <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </field>
+        </record>
+
+        <!-- 2. Pedido En camino -->
+        <record id="mail_template_order_shipped" model="mail.template">
+            <field name="name">SUPLEIN: Pedido En camino</field>
+            <field name="model_id" ref="stock.model_stock_picking"/>
+            <field name="email_from">SUPLEIN &lt;notificaciones@suplein.com&gt;</field>
+            <field name="reply_to">contacto@suplein.com</field>
+            <field name="partner_to">{{ (object.partner_id or object.sale_id.partner_id).id }}</field>
+            <field name="lang">{{ (object.partner_id or object.sale_id.partner_id).lang }}</field>
+            <field name="auto_delete" eval="False"/>
+            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} va en camino</field>
+            <field name="body_html" type="html">
+                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+                    <t t-set="partner" t-value="object.partner_id or object.sale_id.partner_id"/>
+                    <t t-set="order_ref" t-value="object.sale_id.name or object.origin or object.name"/>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                        <tr>
+                            <td align="center">
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
+                                    <!-- Encabezado -->
+                                    <tr>
+                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
+                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
+                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Tu pedido va en camino</div>
+                                        </td>
+                                    </tr>
+                                    <!-- Cuerpo -->
+                                    <tr>
+                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
+                                            <p style="margin:0 0 14px 0;">
+                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Cliente</strong>,
+                                            </p>
+                                            <p style="margin:0 0 18px 0;">
+                                                ¡Buenas noticias! Tu pedido <strong style="color:#000000;" t-out="order_ref">S00001</strong>
+                                                ya fue despachado y va en camino hacia ti.
+                                            </p>
+                                            <!-- Bloque de transportadora y guía (solo si tienen valor) -->
+                                            <t t-if="object.suplein_transportadora or object.suplein_numero_guia">
+                                                <div style="background-color:#111111;color:#ffffff;border-left:4px solid #d9b505;padding:16px 20px;margin:18px 0;border-radius:6px;">
+                                                    <div style="font-size:12px;font-weight:bold;color:#d9b505;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Datos de seguimiento</div>
+                                                    <t t-if="object.suplein_transportadora">
+                                                        <div style="font-size:14px;margin-bottom:4px;">
+                                                            <span style="color:#cccccc;">Transportadora:</span>
+                                                            <strong style="color:#ffffff;margin-left:4px;" t-out="object.suplein_transportadora">Servientrega</strong>
+                                                        </div>
+                                                    </t>
+                                                    <t t-if="object.suplein_numero_guia">
+                                                        <div style="font-size:14px;">
+                                                            <span style="color:#cccccc;">Número de guía:</span>
+                                                            <strong style="color:#d9b505;margin-left:4px;" t-out="object.suplein_numero_guia">GU123456</strong>
+                                                        </div>
+                                                    </t>
+                                                </div>
+                                            </t>
+                                            <!-- Productos despachados -->
+                                            <t t-set="moves" t-value="object.move_ids.filtered(lambda m: m.state != 'cancel')"/>
+                                            <t t-if="moves">
+                                                <div style="margin:18px 0;">
+                                                    <div style="font-size:13px;font-weight:bold;color:#111111;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:8px;">Productos despachados</div>
+                                                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px;">
+                                                        <t t-foreach="moves" t-as="move">
+                                                            <tr style="border-bottom:1px solid #eeeeee;">
+                                                                <td style="padding:8px 4px;color:#222222;" t-out="move.product_id.display_name">Producto</td>
+                                                                <td align="right" style="padding:8px 4px;color:#555555;white-space:nowrap;">
+                                                                    x <strong t-out="'%g' % (move.quantity or move.product_uom_qty or 0)">1</strong>
+                                                                </td>
+                                                            </tr>
+                                                        </t>
+                                                    </table>
+                                                </div>
+                                            </t>
+                                            <p style="margin:18px 0 22px 0;color:#444444;">
+                                                Si tienes cualquier pregunta sobre tu entrega, nuestro equipo está listo para ayudarte por WhatsApp:
+                                            </p>
+                                            <!-- CTA WhatsApp -->
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                                                <tr>
+                                                    <td align="center">
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
+                                                            Consultar por WhatsApp (324 672 5262)
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                    <!-- Pie -->
+                                    <tr>
+                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
+                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                            <div>
+                                                <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </field>
+        </record>
+
+        <!-- 3. Pedido Entregado -->
+        <record id="mail_template_order_delivered" model="mail.template">
+            <field name="name">SUPLEIN: Pedido Entregado</field>
+            <field name="model_id" ref="stock.model_stock_picking"/>
+            <field name="email_from">SUPLEIN &lt;notificaciones@suplein.com&gt;</field>
+            <field name="reply_to">contacto@suplein.com</field>
+            <field name="partner_to">{{ (object.partner_id or object.sale_id.partner_id).id }}</field>
+            <field name="lang">{{ (object.partner_id or object.sale_id.partner_id).lang }}</field>
+            <field name="auto_delete" eval="False"/>
+            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} fue entregado</field>
+            <field name="body_html" type="html">
+                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+                    <t t-set="partner" t-value="object.partner_id or object.sale_id.partner_id"/>
+                    <t t-set="order_ref" t-value="object.sale_id.name or object.origin or object.name"/>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                        <tr>
+                            <td align="center">
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
+                                    <!-- Encabezado -->
+                                    <tr>
+                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
+                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
+                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Pedido entregado</div>
+                                        </td>
+                                    </tr>
+                                    <!-- Cuerpo -->
+                                    <tr>
+                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
+                                            <p style="margin:0 0 14px 0;">
+                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Cliente</strong>,
+                                            </p>
+                                            <p style="margin:0 0 16px 0;">
+                                                Confirmamos que tu pedido <strong style="color:#000000;" t-out="order_ref">S00001</strong>
+                                                fue entregado con éxito.
+                                            </p>
+                                            <p style="margin:0 0 22px 0;color:#333333;">
+                                                ¡Muchas gracias por ser parte de la comunidad <strong>SUPLEIN</strong>! A darlo todo en cada entrenamiento.
+                                                Si presentas alguna novedad con tu pedido o necesitas asesoría con tus suplementos, escríbenos por WhatsApp:
+                                            </p>
+                                            <!-- CTA WhatsApp -->
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:20px;">
+                                                <tr>
+                                                    <td align="center">
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
+                                                            Soporte por WhatsApp (324 672 5262)
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                            <p style="margin:0;text-align:center;font-size:14px;color:#555555;">
+                                                Descubre más productos en
+                                                <a href="https://suplein.com" style="color:#000000;font-weight:bold;text-decoration:underline;">suplein.com</a>
+                                            </p>
+                                        </td>
+                                    </tr>
+                                    <!-- Pie -->
+                                    <tr>
+                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
+                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                            <div>
+                                                <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </field>
+        </record>
+    </data>
+
+    <!-- Enlace seguro en instalación/actualización: solo rellena si email_template_id está vacío. -->
+    <data noupdate="0">
+        <function model="suplein.sms.auto.rule" name="_suplein_init_email_defaults"/>
+    </data>
+</odoo>

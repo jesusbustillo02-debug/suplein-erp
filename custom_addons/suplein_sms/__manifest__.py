@@ -24,6 +24,7 @@
         "data/suplein_sms_reventa_data.xml",
         "data/suplein_sms_stock_alert_data.xml",
         "data/suplein_sms_auto_rule_data.xml",
+        "data/mail_template_data.xml",
     ],
     "installable": True,
     "application": True,
