@@ -8,6 +8,8 @@ import logging
 
 from odoo import _, fields, models
 
+from . import email_helpers
+
 _logger = logging.getLogger(__name__)
 
 # código de regla -> campo anti-duplicados
@@ -24,6 +26,23 @@ class StockPicking(models.Model):
         string="Correo «en camino» enviado", default=False, copy=False, readonly=True)
     suplein_email_delivered_sent = fields.Boolean(
         string="Correo «entregado» enviado", default=False, copy=False, readonly=True)
+
+    suplein_email_logo_url = fields.Char(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_ganados = fields.Integer(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_ganados_fmt = fields.Char(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_saldo = fields.Integer(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_saldo_fmt = fields.Char(compute="_compute_suplein_email_info", store=False)
+
+    def _compute_suplein_email_info(self):
+        logo_url = email_helpers.get_email_logo_url(self.env)
+        for picking in self:
+            partner = picking.partner_id or picking.sale_id.partner_id
+            ganados, saldo = email_helpers.get_order_points_info(self.env, picking.sale_id, partner)
+            picking.suplein_email_logo_url = logo_url
+            picking.suplein_email_puntos_ganados = ganados
+            picking.suplein_email_puntos_ganados_fmt = email_helpers.format_puntos(ganados)
+            picking.suplein_email_puntos_saldo = saldo
+            picking.suplein_email_puntos_saldo_fmt = email_helpers.format_puntos(saldo)
 
     def button_validate(self):
         pendientes = self.filtered(lambda p: p.state != "done")

@@ -5,6 +5,8 @@ import logging
 
 from odoo import fields, models
 
+from . import email_helpers
+
 _logger = logging.getLogger(__name__)
 
 
@@ -17,6 +19,22 @@ class SaleOrder(models.Model):
 
     suplein_sms_internal_alert_sent = fields.Boolean(
         string="Alerta interna de pedido enviada", default=False, copy=False, readonly=True)
+
+    suplein_email_logo_url = fields.Char(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_ganados = fields.Integer(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_ganados_fmt = fields.Char(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_saldo = fields.Integer(compute="_compute_suplein_email_info", store=False)
+    suplein_email_puntos_saldo_fmt = fields.Char(compute="_compute_suplein_email_info", store=False)
+
+    def _compute_suplein_email_info(self):
+        logo_url = email_helpers.get_email_logo_url(self.env)
+        for order in self:
+            ganados, saldo = email_helpers.get_order_points_info(self.env, order, order.partner_id)
+            order.suplein_email_logo_url = logo_url
+            order.suplein_email_puntos_ganados = ganados
+            order.suplein_email_puntos_ganados_fmt = email_helpers.format_puntos(ganados)
+            order.suplein_email_puntos_saldo = saldo
+            order.suplein_email_puntos_saldo_fmt = email_helpers.format_puntos(saldo)
 
     def action_confirm(self):
         res = super().action_confirm()

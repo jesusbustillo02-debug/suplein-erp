@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from . import sms_text
+from . import email_helpers
 from . import res_partner
 from . import suplein_sms_template
 from . import suplein_sms_log

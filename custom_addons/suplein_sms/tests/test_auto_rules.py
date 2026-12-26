@@ -50,9 +50,11 @@ class TestAutoRules(TransactionCase):
         self.env["suplein.labsmobile.cupo"].sudo().search([]).unlink()
         self.shipped = self.env.ref("suplein_sms.auto_rule_delivery_shipped")
         self.delivered = self.env.ref("suplein_sms.auto_rule_delivery_delivered")
-        # El usuario puede haber editado los textos en esta base: se parte de fábrica (se revierte).
+        self.confirmed = self.env.ref("suplein_sms.auto_rule_sale_confirmed")
+        # El usuario puede haber editado los textos/estados en esta base: se parte de fábrica (se revierte).
         self.shipped.write({"body": SHIPPED_DEFAULT, "active_sending": True, "channel_scope": "all"})
         self.delivered.write({"body": DELIVERED_DEFAULT, "active_sending": True, "channel_scope": "all"})
+        self.confirmed.write({"active_sending": False, "channel_scope": "all"})
         self.env["stock.quant"]._update_available_quantity(self.product, self.wh.lot_stock_id, 50)
 
     # ------------------------------------------------------------------

@@ -48,6 +48,7 @@ class TestInternalOrderAlerts(HttpCase):
         self.web = self.env.ref("suplein_sms.auto_rule_internal_order_medusa")
         self.wpp.write({"body": WPP_BODY, "active_sending": True, "internal_phones": "3001112233"})
         self.web.write({"body": WEB_BODY, "active_sending": True, "internal_phones": "3001112233"})
+        self.env.ref("suplein_sms.auto_rule_sale_confirmed").write({"active_sending": False})
         self.producto = self.env["product.product"].create({
             "name": "Creatina alerta", "default_code": "TEST-ALERTA-CRE", "type": "consu",
             "is_storable": True, "list_price": 65000, "taxes_id": [Command.clear()]})

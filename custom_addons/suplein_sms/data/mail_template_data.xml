@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- noupdate="1": actualizar el módulo no sobrescribe ediciones del usuario en las plantillas HTML. -->
+    <!-- noupdate="1": actualizar el módulo no sobrescribe ediciones del usuario ni la URL del logo. -->
     <data noupdate="1">
+        <!-- Parámetro configurable del logo oficial HTTPS para los correos -->
+        <record id="param_email_logo_url" model="ir.config_parameter">
+            <field name="key">suplein_sms.email_logo_url</field>
+            <field name="value" eval="''"/>
+        </record>
+
         <!-- 1. Pedido Recibido -->
         <record id="mail_template_order_received" model="mail.template">
             <field name="name">SUPLEIN: Pedido Recibido</field>
@@ -11,77 +17,132 @@
             <field name="partner_to">{{ object.partner_id.id }}</field>
             <field name="lang">{{ object.partner_id.lang }}</field>
             <field name="auto_delete" eval="False"/>
-            <field name="subject">SUPLEIN: Recibimos tu pedido {{ object.name }}</field>
+            <field name="subject">SUPLEIN: Recibimos tu pedido {{ object.name }}{{ (' y sumaste +' + object.suplein_email_puntos_ganados_fmt + ' puntos') if object.suplein_email_puntos_ganados &gt; 0 else ' — ya estamos en marcha' }}</field>
             <field name="body_html" type="html">
-                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
-                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                <div style="margin:0;padding:0;background-color:#000000;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;color:#ffffff;">
+                    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&amp;family=Big+Shoulders+Display:wght@700;800&amp;display=swap"/>
+                    <!-- Preheader oculto -->
+                    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#000000;">
+                        Tu pedido <t t-out="object.name">S00001</t> está confirmado. Ya estamos preparando tu combustible para despacho.
+                    </div>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#000000;padding:28px 12px;">
                         <tr>
                             <td align="center">
-                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
-                                    <!-- Encabezado -->
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#111111;border-radius:10px;overflow:hidden;border:1px solid #27272a;">
+                                    <!-- Cabecera -->
                                     <tr>
-                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
-                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
-                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Pedido recibido</div>
+                                        <td style="background-color:#000000;padding:28px 28px 22px 28px;text-align:center;border-bottom:3px solid #d9b505;">
+                                            <t t-if="object.suplein_email_logo_url">
+                                                <img t-att-src="object.suplein_email_logo_url" alt="SUPLEIN" height="44" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;outline:none;text-decoration:none;"/>
+                                            </t>
+                                            <t t-else="">
+                                                <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:34px;font-weight:800;letter-spacing:5px;line-height:1;color:#d9b505;text-transform:uppercase;">SUPLEIN</div>
+                                            </t>
+                                            <div style="margin-top:14px;">
+                                                <span style="display:inline-block;background-color:#18181b;border:1px solid #d9b505;color:#d9b505;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:13px;font-weight:800;letter-spacing:2px;text-transform:uppercase;padding:5px 14px;border-radius:4px;">PEDIDO CONFIRMADO</span>
+                                            </div>
                                         </td>
                                     </tr>
                                     <!-- Cuerpo -->
                                     <tr>
-                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
-                                            <p style="margin:0 0 14px 0;">
-                                                Hola <strong t-out="object.partner_id.name or 'Atleta'">Cliente</strong>,
+                                        <td style="padding:30px 28px 26px 28px;color:#e4e4e7;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;">
+                                            <h1 style="margin:0 0 14px 0;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:32px;font-weight:800;line-height:1.05;letter-spacing:0.5px;text-transform:uppercase;color:#ffffff;">
+                                                TU COMPROMISO YA ESTÁ EN MARCHA
+                                            </h1>
+                                            <p style="margin:0 0 12px 0;color:#ffffff;">
+                                                Hola <strong t-out="object.partner_id.name or 'Atleta'">Atleta</strong>,
                                             </p>
-                                            <p style="margin:0 0 18px 0;">
-                                                ¡Gracias por entrenar y confiar en <strong>SUPLEIN</strong>! Recibimos tu pedido
-                                                <strong style="color:#000000;" t-out="object.name">S00001</strong>
-                                                y nuestro equipo ya lo está preparando para despacho.
+                                            <p style="margin:0 0 20px 0;color:#d4d4d8;">
+                                                Los resultados se construyen con decisiones constantes, y acabas de tomar una más. Recibimos tu pedido
+                                                <strong style="color:#d9b505;" t-out="object.name">S00001</strong>
+                                                y nuestro equipo ya lo está alistando para que mantengas tu ritmo sin pausas.
                                             </p>
+
                                             <!-- Tabla de productos -->
-                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin:18px 0;font-size:14px;">
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin:20px 0;background-color:#18181b;border-radius:8px;overflow:hidden;border:1px solid #27272a;font-size:14px;">
                                                 <thead>
-                                                    <tr style="background-color:#111111;color:#ffffff;">
-                                                        <th align="left" style="padding:10px 12px;border-bottom:2px solid #d9b505;">Producto</th>
-                                                        <th align="center" style="padding:10px 8px;border-bottom:2px solid #d9b505;width:70px;">Cant.</th>
-                                                        <th align="right" style="padding:10px 12px;border-bottom:2px solid #d9b505;width:130px;">Subtotal</th>
+                                                    <tr style="background-color:#000000;color:#d9b505;">
+                                                        <th align="left" style="padding:11px 14px;border-bottom:2px solid #d9b505;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;letter-spacing:1.2px;text-transform:uppercase;">Producto</th>
+                                                        <th align="center" style="padding:11px 8px;border-bottom:2px solid #d9b505;width:64px;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;letter-spacing:1.2px;text-transform:uppercase;">Cant.</th>
+                                                        <th align="right" style="padding:11px 14px;border-bottom:2px solid #d9b505;width:132px;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;letter-spacing:1.2px;text-transform:uppercase;">Subtotal</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
                                                     <t t-foreach="object.order_line.filtered(lambda l: not l.display_type)" t-as="line">
-                                                        <tr style="border-bottom:1px solid #eeeeee;">
-                                                            <td style="padding:10px 12px;color:#222222;" t-out="line.product_id.display_name or line.name">Producto</td>
-                                                            <td align="center" style="padding:10px 8px;color:#444444;" t-out="'%g' % (line.product_uom_qty or 0)">1</td>
-                                                            <td align="right" style="padding:10px 12px;color:#222222;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(line.price_subtotal or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
+                                                        <tr style="border-bottom:1px solid #27272a;">
+                                                            <td style="padding:11px 14px;color:#ffffff;" t-out="line.product_id.display_name or line.name">Producto</td>
+                                                            <td align="center" style="padding:11px 8px;color:#a1a1aa;" t-out="'%g' % (line.product_uom_qty or 0)">1</td>
+                                                            <td align="right" style="padding:11px 14px;color:#e4e4e7;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(line.price_subtotal or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
                                                         </tr>
                                                     </t>
                                                 </tbody>
                                                 <tfoot>
-                                                    <tr style="background-color:#fafafa;">
-                                                        <td colspan="2" align="right" style="padding:12px;font-weight:bold;color:#111111;border-top:2px solid #111111;">Total del pedido</td>
-                                                        <td align="right" style="padding:12px;font-weight:bold;color:#000000;font-size:16px;border-top:2px solid #111111;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(object.amount_total or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
+                                                    <tr style="background-color:#000000;">
+                                                        <td colspan="2" align="right" style="padding:13px 14px;font-weight:700;color:#a1a1aa;border-top:2px solid #d9b505;text-transform:uppercase;font-size:12px;letter-spacing:1px;">Total del pedido</td>
+                                                        <td align="right" style="padding:13px 14px;font-weight:700;color:#d9b505;font-size:16px;border-top:2px solid #d9b505;white-space:nowrap;" t-out="'$' + '{:,.0f}'.format(object.amount_total or 0).replace(',', '.') + ' COP'">$100.000 COP</td>
                                                     </tr>
                                                 </tfoot>
                                             </table>
+
                                             <!-- Dirección de entrega -->
                                             <t t-set="shipping" t-value="object.partner_shipping_id or object.partner_id"/>
                                             <t t-if="shipping and (shipping.street or shipping.city)">
-                                                <div style="background-color:#fafafa;border-left:4px solid #d9b505;padding:12px 16px;margin:18px 0;border-radius:4px;">
-                                                    <div style="font-size:12px;font-weight:bold;color:#111111;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:4px;">Dirección de entrega</div>
-                                                    <div style="font-size:14px;color:#333333;">
+                                                <div style="background-color:#18181b;border-left:4px solid #d9b505;padding:13px 16px;margin:18px 0;border-radius:6px;">
+                                                    <div style="font-size:11px;font-weight:700;color:#d9b505;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:4px;">Dirección de entrega</div>
+                                                    <div style="font-size:14px;color:#ffffff;">
                                                         <t t-if="shipping.street"><span t-out="shipping.street">Calle 123</span></t>
                                                         <t t-if="shipping.street and shipping.city"> — </t>
                                                         <t t-if="shipping.city"><span t-out="shipping.city">Barranquilla</span></t>
                                                     </div>
                                                 </div>
                                             </t>
-                                            <p style="margin:18px 0 22px 0;color:#444444;">
-                                                Te avisaremos en cuanto tu pedido salga a ruta. ¿Tienes alguna duda? Escríbenos directo por WhatsApp:
+
+                                            <!-- Tarjeta dorada de Puntos de Disciplina SUPLEIN -->
+                                            <t t-if="object.suplein_email_puntos_ganados &gt; 0 or object.suplein_email_puntos_saldo &gt; 0">
+                                                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:22px 0;background-color:#18181b;border:2px solid #d9b505;border-radius:8px;">
+                                                    <tr>
+                                                        <td style="padding:20px 22px;">
+                                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;font-weight:800;letter-spacing:2px;color:#d9b505;text-transform:uppercase;margin-bottom:10px;">
+                                                                PUNTOS DE DISCIPLINA SUPLEIN
+                                                            </div>
+                                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:12px;">
+                                                                <tr>
+                                                                    <t t-if="object.suplein_email_puntos_ganados &gt; 0">
+                                                                        <td valign="top" style="padding:6px 12px 6px 0;">
+                                                                            <div style="font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.6px;">Ganaste en esta compra</div>
+                                                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;line-height:1.1;color:#d9b505;margin-top:2px;">
+                                                                                +<span t-out="object.suplein_email_puntos_ganados_fmt">1.000</span> puntos
+                                                                            </div>
+                                                                        </td>
+                                                                    </t>
+                                                                    <td valign="top" style="padding:6px 0;">
+                                                                        <div style="font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.6px;">Tu saldo total actual</div>
+                                                                        <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;line-height:1.1;color:#ffffff;margin-top:2px;">
+                                                                            <span t-out="object.suplein_email_puntos_saldo_fmt">1.000</span> puntos
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            </table>
+                                                            <p style="margin:0 0 16px 0;font-size:13px;line-height:1.55;color:#d4d4d8;">
+                                                                Tu constancia suma. Puedes cambiar tus puntos por <strong style="color:#ffffff;">descuentos en tus próximas compras y productos exclusivos</strong> desde tu cuenta en nuestra página web.
+                                                            </p>
+                                                            <a href="https://suplein.com/cuenta?tab=puntos" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-weight:800;font-size:16px;letter-spacing:1.2px;text-transform:uppercase;padding:11px 22px;border-radius:4px;">
+                                                                VER MIS PUNTOS EN SUPLEIN.COM
+                                                            </a>
+                                                        </td>
+                                                    </tr>
+                                                </table>
+                                            </t>
+
+                                            <p style="margin:20px 0 18px 0;color:#a1a1aa;font-size:14px;">
+                                                Te avisaremos en cuanto tu pedido salga a ruta. Si necesitas ajustar algo o tienes una duda, escríbenos directo:
                                             </p>
                                             <!-- CTA WhatsApp -->
                                             <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
                                                 <tr>
                                                     <td align="center">
-                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
-                                                            Escribir por WhatsApp (324 672 5262)
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#000000;color:#d9b505;border:2px solid #d9b505;text-decoration:none;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-weight:800;font-size:15px;letter-spacing:1.2px;text-transform:uppercase;padding:10px 24px;border-radius:4px;">
+                                                            ESCRIBIR POR WHATSAPP (324 672 5262)
                                                         </a>
                                                     </td>
                                                 </tr>
@@ -90,12 +151,14 @@
                                     </tr>
                                     <!-- Pie -->
                                     <tr>
-                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
-                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                        <td style="background-color:#000000;padding:20px 24px;text-align:center;color:#a1a1aa;font-size:12px;line-height:1.7;border-top:1px solid #27272a;">
+                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;color:#d9b505;font-weight:800;font-size:18px;letter-spacing:3px;margin-bottom:4px;">SUPLEIN</div>
                                             <div>
                                                 <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
                                                 &#160;|&#160;
                                                 <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://wa.me/573246725262" style="color:#d9b505;text-decoration:none;">WhatsApp</a>
                                             </div>
                                         </td>
                                     </tr>
@@ -107,7 +170,7 @@
             </field>
         </record>
 
-        <!-- 2. Pedido En camino -->
+        <!-- 2. Pedido En camino (ESTRICTO: sin saldo ni menciones de puntos) -->
         <record id="mail_template_order_shipped" model="mail.template">
             <field name="name">SUPLEIN: Pedido En camino</field>
             <field name="model_id" ref="stock.model_stock_picking"/>
@@ -116,60 +179,77 @@
             <field name="partner_to">{{ (object.partner_id or object.sale_id.partner_id).id }}</field>
             <field name="lang">{{ (object.partner_id or object.sale_id.partner_id).lang }}</field>
             <field name="auto_delete" eval="False"/>
-            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} va en camino</field>
+            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} ya va en camino</field>
             <field name="body_html" type="html">
-                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+                <div style="margin:0;padding:0;background-color:#000000;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;color:#ffffff;">
+                    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&amp;family=Big+Shoulders+Display:wght@700;800&amp;display=swap"/>
                     <t t-set="partner" t-value="object.partner_id or object.sale_id.partner_id"/>
                     <t t-set="order_ref" t-value="object.sale_id.name or object.origin or object.name"/>
-                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                    <!-- Preheader oculto -->
+                    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#000000;">
+                        Tu pedido <t t-out="order_ref">S00001</t> ya salió de nuestra bodega y va en ruta hacia ti.
+                    </div>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#000000;padding:28px 12px;">
                         <tr>
                             <td align="center">
-                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
-                                    <!-- Encabezado -->
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#111111;border-radius:10px;overflow:hidden;border:1px solid #27272a;">
+                                    <!-- Cabecera -->
                                     <tr>
-                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
-                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
-                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Tu pedido va en camino</div>
+                                        <td style="background-color:#000000;padding:28px 28px 22px 28px;text-align:center;border-bottom:3px solid #d9b505;">
+                                            <t t-if="object.suplein_email_logo_url">
+                                                <img t-att-src="object.suplein_email_logo_url" alt="SUPLEIN" height="44" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;outline:none;text-decoration:none;"/>
+                                            </t>
+                                            <t t-else="">
+                                                <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:34px;font-weight:800;letter-spacing:5px;line-height:1;color:#d9b505;text-transform:uppercase;">SUPLEIN</div>
+                                            </t>
+                                            <div style="margin-top:14px;">
+                                                <span style="display:inline-block;background-color:#18181b;border:1px solid #d9b505;color:#d9b505;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:13px;font-weight:800;letter-spacing:2px;text-transform:uppercase;padding:5px 14px;border-radius:4px;">EN CAMINO</span>
+                                            </div>
                                         </td>
                                     </tr>
                                     <!-- Cuerpo -->
                                     <tr>
-                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
-                                            <p style="margin:0 0 14px 0;">
-                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Cliente</strong>,
+                                        <td style="padding:30px 28px 26px 28px;color:#e4e4e7;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;">
+                                            <h1 style="margin:0 0 14px 0;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:32px;font-weight:800;line-height:1.05;letter-spacing:0.5px;text-transform:uppercase;color:#ffffff;">
+                                                TU COMBUSTIBLE YA ESTÁ EN RUTA
+                                            </h1>
+                                            <p style="margin:0 0 12px 0;color:#ffffff;">
+                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Atleta</strong>,
                                             </p>
-                                            <p style="margin:0 0 18px 0;">
-                                                ¡Buenas noticias! Tu pedido <strong style="color:#000000;" t-out="order_ref">S00001</strong>
-                                                ya fue despachado y va en camino hacia ti.
+                                            <p style="margin:0 0 20px 0;color:#d4d4d8;">
+                                                Prepara tus próximas sesiones: tu pedido <strong style="color:#d9b505;" t-out="order_ref">S00001</strong>
+                                                ya fue despachado y va rumbo a su destino para acompañarte en cada entrenamiento.
                                             </p>
+
                                             <!-- Bloque de transportadora y guía (solo si tienen valor) -->
                                             <t t-if="object.suplein_transportadora or object.suplein_numero_guia">
-                                                <div style="background-color:#111111;color:#ffffff;border-left:4px solid #d9b505;padding:16px 20px;margin:18px 0;border-radius:6px;">
-                                                    <div style="font-size:12px;font-weight:bold;color:#d9b505;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Datos de seguimiento</div>
+                                                <div style="background-color:#18181b;color:#ffffff;border:1px solid #27272a;border-left:4px solid #d9b505;padding:16px 20px;margin:20px 0;border-radius:6px;">
+                                                    <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;font-weight:800;color:#d9b505;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">Datos de seguimiento</div>
                                                     <t t-if="object.suplein_transportadora">
                                                         <div style="font-size:14px;margin-bottom:4px;">
-                                                            <span style="color:#cccccc;">Transportadora:</span>
-                                                            <strong style="color:#ffffff;margin-left:4px;" t-out="object.suplein_transportadora">Servientrega</strong>
+                                                            <span style="color:#a1a1aa;">Transportadora:</span>
+                                                            <strong style="color:#ffffff;margin-left:6px;" t-out="object.suplein_transportadora">Servientrega</strong>
                                                         </div>
                                                     </t>
                                                     <t t-if="object.suplein_numero_guia">
                                                         <div style="font-size:14px;">
-                                                            <span style="color:#cccccc;">Número de guía:</span>
-                                                            <strong style="color:#d9b505;margin-left:4px;" t-out="object.suplein_numero_guia">GU123456</strong>
+                                                            <span style="color:#a1a1aa;">Número de guía:</span>
+                                                            <strong style="color:#d9b505;margin-left:6px;" t-out="object.suplein_numero_guia">GU123456</strong>
                                                         </div>
                                                     </t>
                                                 </div>
                                             </t>
+
                                             <!-- Productos despachados -->
                                             <t t-set="moves" t-value="object.move_ids.filtered(lambda m: m.state != 'cancel')"/>
                                             <t t-if="moves">
-                                                <div style="margin:18px 0;">
-                                                    <div style="font-size:13px;font-weight:bold;color:#111111;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:8px;">Productos despachados</div>
+                                                <div style="margin:20px 0;background-color:#18181b;border:1px solid #27272a;border-radius:8px;padding:16px 18px;">
+                                                    <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;font-weight:800;color:#d9b505;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:10px;">Productos despachados</div>
                                                     <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px;">
                                                         <t t-foreach="moves" t-as="move">
-                                                            <tr style="border-bottom:1px solid #eeeeee;">
-                                                                <td style="padding:8px 4px;color:#222222;" t-out="move.product_id.display_name">Producto</td>
-                                                                <td align="right" style="padding:8px 4px;color:#555555;white-space:nowrap;">
+                                                            <tr style="border-bottom:1px solid #27272a;">
+                                                                <td style="padding:8px 4px;color:#ffffff;" t-out="move.product_id.display_name">Producto</td>
+                                                                <td align="right" style="padding:8px 4px;color:#d9b505;white-space:nowrap;">
                                                                     x <strong t-out="'%g' % (move.quantity or move.product_uom_qty or 0)">1</strong>
                                                                 </td>
                                                             </tr>
@@ -177,15 +257,16 @@
                                                     </table>
                                                 </div>
                                             </t>
-                                            <p style="margin:18px 0 22px 0;color:#444444;">
-                                                Si tienes cualquier pregunta sobre tu entrega, nuestro equipo está listo para ayudarte por WhatsApp:
+
+                                            <p style="margin:20px 0 22px 0;color:#a1a1aa;font-size:14px;">
+                                                ¿Necesitas coordinar algo con tu entrega? Nuestro equipo está atento por WhatsApp:
                                             </p>
                                             <!-- CTA WhatsApp -->
                                             <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
                                                 <tr>
                                                     <td align="center">
-                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
-                                                            Consultar por WhatsApp (324 672 5262)
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-weight:800;font-size:16px;letter-spacing:1.2px;text-transform:uppercase;padding:12px 26px;border-radius:4px;">
+                                                            CONSULTAR POR WHATSAPP (324 672 5262)
                                                         </a>
                                                     </td>
                                                 </tr>
@@ -194,12 +275,14 @@
                                     </tr>
                                     <!-- Pie -->
                                     <tr>
-                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
-                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                        <td style="background-color:#000000;padding:20px 24px;text-align:center;color:#a1a1aa;font-size:12px;line-height:1.7;border-top:1px solid #27272a;">
+                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;color:#d9b505;font-weight:800;font-size:18px;letter-spacing:3px;margin-bottom:4px;">SUPLEIN</div>
                                             <div>
                                                 <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
                                                 &#160;|&#160;
                                                 <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://wa.me/573246725262" style="color:#d9b505;text-decoration:none;">WhatsApp</a>
                                             </div>
                                         </td>
                                     </tr>
@@ -220,60 +303,113 @@
             <field name="partner_to">{{ (object.partner_id or object.sale_id.partner_id).id }}</field>
             <field name="lang">{{ (object.partner_id or object.sale_id.partner_id).lang }}</field>
             <field name="auto_delete" eval="False"/>
-            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} fue entregado</field>
+            <field name="subject">SUPLEIN: Tu pedido {{ object.sale_id.name or object.origin or object.name }} fue entregado — hora de entrenar</field>
             <field name="body_html" type="html">
-                <div style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+                <div style="margin:0;padding:0;background-color:#000000;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;color:#ffffff;">
+                    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&amp;family=Big+Shoulders+Display:wght@700;800&amp;display=swap"/>
                     <t t-set="partner" t-value="object.partner_id or object.sale_id.partner_id"/>
                     <t t-set="order_ref" t-value="object.sale_id.name or object.origin or object.name"/>
-                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f4f4;padding:24px 12px;">
+                    <!-- Preheader oculto -->
+                    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#000000;">
+                        Tu pedido <t t-out="order_ref">S00001</t> llegó a tus manos. Ahora empieza el trabajo real.
+                    </div>
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#000000;padding:28px 12px;">
                         <tr>
                             <td align="center">
-                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e5e5;">
-                                    <!-- Encabezado -->
+                                <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#111111;border-radius:10px;overflow:hidden;border:1px solid #27272a;">
+                                    <!-- Cabecera -->
                                     <tr>
-                                        <td style="background-color:#000000;padding:24px 28px;text-align:center;border-bottom:4px solid #d9b505;">
-                                            <div style="font-size:26px;font-weight:bold;letter-spacing:4px;color:#ffffff;">SUPLEIN</div>
-                                            <div style="font-size:12px;letter-spacing:1.5px;color:#d9b505;margin-top:6px;text-transform:uppercase;">Pedido entregado</div>
+                                        <td style="background-color:#000000;padding:28px 28px 22px 28px;text-align:center;border-bottom:3px solid #d9b505;">
+                                            <t t-if="object.suplein_email_logo_url">
+                                                <img t-att-src="object.suplein_email_logo_url" alt="SUPLEIN" height="44" style="display:block;margin:0 auto;max-width:210px;height:auto;border:0;outline:none;text-decoration:none;"/>
+                                            </t>
+                                            <t t-else="">
+                                                <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:34px;font-weight:800;letter-spacing:5px;line-height:1;color:#d9b505;text-transform:uppercase;">SUPLEIN</div>
+                                            </t>
+                                            <div style="margin-top:14px;">
+                                                <span style="display:inline-block;background-color:#18181b;border:1px solid #d9b505;color:#d9b505;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:13px;font-weight:800;letter-spacing:2px;text-transform:uppercase;padding:5px 14px;border-radius:4px;">PEDIDO ENTREGADO</span>
+                                            </div>
                                         </td>
                                     </tr>
                                     <!-- Cuerpo -->
                                     <tr>
-                                        <td style="padding:28px;color:#222222;font-size:15px;line-height:1.6;">
-                                            <p style="margin:0 0 14px 0;">
-                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Cliente</strong>,
+                                        <td style="padding:30px 28px 26px 28px;color:#e4e4e7;font-family:'Archivo',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;">
+                                            <h1 style="margin:0 0 14px 0;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:32px;font-weight:800;line-height:1.05;letter-spacing:0.5px;text-transform:uppercase;color:#ffffff;">
+                                                AHORA EMPIEZA EL TRABAJO REAL
+                                            </h1>
+                                            <p style="margin:0 0 12px 0;color:#ffffff;">
+                                                Hola <strong t-out="(partner and partner.name) or 'Atleta'">Atleta</strong>,
                                             </p>
-                                            <p style="margin:0 0 16px 0;">
-                                                Confirmamos que tu pedido <strong style="color:#000000;" t-out="order_ref">S00001</strong>
-                                                fue entregado con éxito.
+                                            <p style="margin:0 0 16px 0;color:#d4d4d8;">
+                                                Confirmamos que tu pedido <strong style="color:#d9b505;" t-out="order_ref">S00001</strong>
+                                                ya fue entregado. La diferencia entre querer y lograr está en el hábito diario: haz que cada toma cuente en tu rutina.
                                             </p>
-                                            <p style="margin:0 0 22px 0;color:#333333;">
-                                                ¡Muchas gracias por ser parte de la comunidad <strong>SUPLEIN</strong>! A darlo todo en cada entrenamiento.
-                                                Si presentas alguna novedad con tu pedido o necesitas asesoría con tus suplementos, escríbenos por WhatsApp:
+                                            <p style="margin:0 0 20px 0;color:#a1a1aa;font-size:14px;">
+                                                Consejo de atleta: cuando te queden pocos servicios, anticipa tu próxima recarga para no cortar el ritmo de tu entrenamiento.
+                                            </p>
+
+                                            <!-- Tarjeta dorada de Puntos de Disciplina SUPLEIN (solo si saldo > 0) -->
+                                            <t t-if="object.suplein_email_puntos_saldo &gt; 0">
+                                                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:22px 0;background-color:#18181b;border:2px solid #d9b505;border-radius:8px;">
+                                                    <tr>
+                                                        <td style="padding:20px 22px;">
+                                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:14px;font-weight:800;letter-spacing:2px;color:#d9b505;text-transform:uppercase;margin-bottom:10px;">
+                                                                PUNTOS DE DISCIPLINA SUPLEIN
+                                                            </div>
+                                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:12px;">
+                                                                <tr>
+                                                                    <t t-if="object.suplein_email_puntos_ganados &gt; 0">
+                                                                        <td valign="top" style="padding:6px 12px 6px 0;">
+                                                                            <div style="font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.6px;">Ganaste con este pedido</div>
+                                                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;line-height:1.1;color:#d9b505;margin-top:2px;">
+                                                                                +<span t-out="object.suplein_email_puntos_ganados_fmt">1.000</span> puntos
+                                                                            </div>
+                                                                        </td>
+                                                                    </t>
+                                                                    <td valign="top" style="padding:6px 0;">
+                                                                        <div style="font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.6px;">Tu saldo total disponible</div>
+                                                                        <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-size:28px;font-weight:800;line-height:1.1;color:#ffffff;margin-top:2px;">
+                                                                            <span t-out="object.suplein_email_puntos_saldo_fmt">1.000</span> puntos
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            </table>
+                                                            <p style="margin:0 0 16px 0;font-size:13px;line-height:1.55;color:#d4d4d8;">
+                                                                Puedes cambiar tus puntos por <strong style="color:#ffffff;">descuentos en tus próximas compras y productos exclusivos</strong> desde tu cuenta en nuestra página web.
+                                                            </p>
+                                                            <a href="https://suplein.com/cuenta?tab=puntos" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-weight:800;font-size:16px;letter-spacing:1.2px;text-transform:uppercase;padding:11px 22px;border-radius:4px;">
+                                                                IR A MI CUENTA Y VER BENEFICIOS
+                                                            </a>
+                                                        </td>
+                                                    </tr>
+                                                </table>
+                                            </t>
+
+                                            <p style="margin:20px 0 18px 0;color:#a1a1aa;font-size:14px;">
+                                                ¿Tienes alguna novedad con tu pedido o quieres asesoría para combinar tus suplementos? Escríbenos por WhatsApp:
                                             </p>
                                             <!-- CTA WhatsApp -->
-                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:20px;">
+                                            <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
                                                 <tr>
                                                     <td align="center">
-                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#d9b505;color:#000000;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 26px;border-radius:6px;">
-                                                            Soporte por WhatsApp (324 672 5262)
+                                                        <a href="https://wa.me/573246725262" style="display:inline-block;background-color:#000000;color:#d9b505;border:2px solid #d9b505;text-decoration:none;font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;font-weight:800;font-size:15px;letter-spacing:1.2px;text-transform:uppercase;padding:10px 24px;border-radius:4px;">
+                                                            SOPORTE POR WHATSAPP (324 672 5262)
                                                         </a>
                                                     </td>
                                                 </tr>
                                             </table>
-                                            <p style="margin:0;text-align:center;font-size:14px;color:#555555;">
-                                                Descubre más productos en
-                                                <a href="https://suplein.com" style="color:#000000;font-weight:bold;text-decoration:underline;">suplein.com</a>
-                                            </p>
                                         </td>
                                     </tr>
                                     <!-- Pie -->
                                     <tr>
-                                        <td style="background-color:#111111;padding:18px 24px;text-align:center;color:#cccccc;font-size:12px;line-height:1.6;">
-                                            <div style="color:#ffffff;font-weight:bold;letter-spacing:2px;margin-bottom:4px;">SUPLEIN</div>
+                                        <td style="background-color:#000000;padding:20px 24px;text-align:center;color:#a1a1aa;font-size:12px;line-height:1.7;border-top:1px solid #27272a;">
+                                            <div style="font-family:'Big Shoulders Display','Big Shoulders','Arial Narrow',Impact,Arial,Helvetica,sans-serif;color:#d9b505;font-weight:800;font-size:18px;letter-spacing:3px;margin-bottom:4px;">SUPLEIN</div>
                                             <div>
                                                 <a href="mailto:contacto@suplein.com" style="color:#d9b505;text-decoration:none;">contacto@suplein.com</a>
                                                 &#160;|&#160;
                                                 <a href="https://suplein.com" style="color:#d9b505;text-decoration:none;">https://suplein.com</a>
+                                                &#160;|&#160;
+                                                <a href="https://wa.me/573246725262" style="color:#d9b505;text-decoration:none;">WhatsApp</a>
                                             </div>
                                         </td>
                                     </tr>
