@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="suplein_notificacion_config_main" model="suplein.notificacion.config">
+        <field name="name">Centro de Notificaciones SUPLEIN</field>
+        <field name="active_notifications" eval="True"/>
+    </record>
+</odoo>

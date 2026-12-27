@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="suplein_notificacion_config_view_form" model="ir.ui.view">
+        <field name="name">suplein.notificacion.config.form</field>
+        <field name="model">suplein.notificacion.config</field>
+        <field name="arch" type="xml">
+            <form string="Notificaciones SUPLEIN" create="0" delete="0">
+                <header>
+                    <button name="action_send_test_notification" type="object"
+                            string="Enviar notificación de prueba"
+                            class="btn-primary" icon="fa-paper-plane"/>
+                    <button name="action_sync_channel_members" type="object"
+                            string="Sincronizar miembros del canal"
+                            class="btn-secondary" icon="fa-users"/>
+                    <button name="action_open_logs" type="object"
+                            string="Ver historial"
+                            class="btn-secondary" icon="fa-history"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_logs" type="object" class="oe_stat_button" icon="fa-bell">
+                            <field name="log_count" widget="statinfo" string="Publicadas"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="active_notifications">
+                        El interruptor maestro está apagado: no se publicarán notificaciones automáticas en Discuss.
+                    </div>
+                    <group string="General">
+                        <group>
+                            <field name="active_notifications" widget="boolean_toggle"/>
+                            <field name="channel_id" options="{'no_create': True}"/>
+                        </group>
+                        <group>
+                            <field name="stock_threshold"/>
+                        </group>
+                    </group>
+
+                    <group>
+                        <group string="A. Ventas y Clientes">
+                            <field name="notify_order_confirmed" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_order_review_409" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_order_cancelled" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_premium_changed" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                        <group string="B. Promociones y Catálogo">
+                            <field name="notify_promo_activated" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_promo_expired" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_promo_expiring_24h" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                    </group>
+
+                    <group>
+                        <group string="C. Mensajería y Recompra">
+                            <field name="notify_msg_sent" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_msg_failed_or_limit" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_recompra_daily_digest" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                        <group string="D. Inventario y Vencimientos">
+                            <field name="notify_stock_critical" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_lots_expiring_digest" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                    </group>
+
+                    <group>
+                        <group string="E. Embajadores y Comunidad">
+                            <field name="notify_ambassador_order" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_ambassador_redemption_unlocked" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_referral_converted" widget="boolean_toggle" readonly="not active_notifications"/>
+                            <field name="notify_birthdays_daily_digest" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                        <group string="F. Salud del Sistema y Sincronización">
+                            <field name="notify_outbox_error" widget="boolean_toggle" readonly="not active_notifications"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_suplein_notificacion_config" model="ir.actions.server">
+        <field name="name">Notificaciones SUPLEIN</field>
+        <field name="model_id" ref="model_suplein_notificacion_config"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_config()</field>
+    </record>
+</odoo>

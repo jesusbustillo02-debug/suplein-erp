@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Monitoreo periódico de promociones (activación, vencimiento, <=24h) y stock crítico en BQ -->
+    <record id="ir_cron_suplein_notificaciones_promos_stock" model="ir.cron">
+        <field name="name">SUPLEIN Notificaciones: monitorear promociones y stock crítico BQ</field>
+        <field name="model_id" ref="model_suplein_notificacion_service"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_check_promos_and_stock()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- Resúmenes diarios matutinos: 13:00 UTC = 8:00 a. m. Colombia (recompra, lotes, cumpleaños) -->
+    <record id="ir_cron_suplein_notificaciones_daily_digests" model="ir.cron">
+        <field name="name">SUPLEIN Notificaciones: resúmenes diarios (8:00 a. m. Colombia)</field>
+        <field name="model_id" ref="model_suplein_notificacion_service"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_daily_digests()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 13:00:00')"/>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- Limpieza automática del historial (> 90 días) -->
+    <record id="ir_cron_suplein_notificaciones_cleanup" model="ir.cron">
+        <field name="name">SUPLEIN Notificaciones: limpiar historial mayor a 90 días</field>
+        <field name="model_id" ref="model_suplein_notificacion_log"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_cleanup_old_logs(90)</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>

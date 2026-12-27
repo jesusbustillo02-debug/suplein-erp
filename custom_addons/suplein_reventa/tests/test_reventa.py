@@ -360,6 +360,14 @@ class TestSupleinReventaSms(TransactionCase):
         super().setUpClass()
         cls.Seg = cls.env["suplein.reventa.seguimiento"]
         cls.Svc = cls.env["suplein.labsmobile.service"]
+        # Aísla el baseline vivo dentro de la transacción con rollback de TransactionCase.
+        cls.Seg.search([("estado", "not in", ("recompra_realizada", "descartado"))]).write(
+            {"estado": "descartado"}
+        )
+        if "suplein.sms.auto.rule" in cls.env:
+            cls.env["suplein.sms.auto.rule"].sudo().search(
+                [("code", "in", ("reventa_15d", "reventa_7d", "reventa_0d"))]
+            ).write({"active_sending": True})
         cls.today = fields.Date.context_today(cls.Seg)
         cls.partner = cls.env["res.partner"].create({"name": "Ána María Prueba", "mobile": "300 123 4567"})
         cls.product = cls.env["product.product"].create({
